@@ -59,11 +59,11 @@ export const PROTECTED_CHARACTERS = Object.freeze({
     sprite: 'elizabeth',
     feminine: true,
     winCopy:
-      'Spoiler triste : dans le livre, la Créature tue Elizabeth la nuit de noces, à Evian. Victor est dans la maison, pistolet au poing, et il la cherche partout pendant que ça se passe. Il arrive juste trop tard, et il la trouve morte dans la chambre. Honnêtement, c’est la scène qui m’a le plus marqué.',
-    winEpilogue:
-      'Après ça, Victor jure de passer le reste de sa vie à pourchasser la Créature. Il la suit jusque dans les glaces de l’Arctique, et ça finit comme on peut s’imaginer.',
+      'La créature avait suivi Victor jusqu’à son mariage. Après la mort de sa bien-aimée, Victor jure de poursuivre la créature jusqu’aux fins fonds du monde.',
+    winEpilogue: '',
+    safeTitle: 'Elizabeth vit un autre jour.',
     safeCopy:
-      'Victor t’attrape avant que t’arrives à Elizabeth. En vrai, dans le roman, il ne réussit jamais à capturer la Créature : après Evian, il la poursuit jusqu’en Arctique et il meurt d’épuisement sur le bateau de Walton. Il n’a jamais eu sa vengeance, mettons.',
+      'Dans le roman, Elizabeth s’était fait étrangler par toi la nuit de noces, à Evian, mais cette fois, elle ressort saine et sauve.',
     safeEpilogue:
       'Cette nuit-là, Elizabeth reste auprès de Victor. La menace qu’il a lancée sur le Montanvert reste sans effet.',
   }),
@@ -75,11 +75,11 @@ export const PROTECTED_CHARACTERS = Object.freeze({
     sprite: 'henry',
     feminine: false,
     winCopy:
-      'Dans le livre, la Créature étrangle Henri Clerval en Irlande, sur la lande. Victor arrive après le coup, et c’est lui qui se ramasse en prison pour un meurtre qu’il n’a pas commis. C’est vraiment injuste quand on y pense.',
-    winEpilogue:
-      'Victor passe des mois dans les geôles irlandaises avant de rentrer à Genève, avec un deuil de plus sur les épaules.',
+      'La créature étrangle Henri en Irlande, et c’est Victor qui prend le blâme.',
+    winEpilogue: '',
+    safeTitle: 'Henri Clerval vit un autre jour.',
     safeCopy:
-      'Victor t’arrête dans les ruelles. Petit rappel du roman : Clerval se fait étrangler en Irlande et Victor, accusé du meurtre, croupit en prison. Ici, au moins, ton ami rentre vivant.',
+      'Dans le roman, Clerval s’était fait étrangler par toi, mais cette fois, il ressort sain et sauf.',
     safeEpilogue:
       'Henri repart vers l’Écosse, comme il l’avait promis à Victor.',
   }),
@@ -91,11 +91,11 @@ export const PROTECTED_CHARACTERS = Object.freeze({
     sprite: 'william',
     feminine: false,
     winCopy:
-      'C’est le passage qui m’a le plus écoeuré : la Créature étrangle le petit William dans le bois de Plainpalais. Elle lui prend le portrait de Caroline, et c’est Justine qui se fait condamner pour le meurtre. Le pire, c’est que Victor sait très bien qui a fait le coup et qu’il n’ose rien dire.',
-    winEpilogue:
-      'Justine finit par avouer sous la pression du prêtre, puis elle meurt sur l’échafaud. Victor, lui, garde son secret jusqu’au bout.',
+      'La créature l’étrangle dans le bois de Plainpalais. C’est Justine Moritz, la servante chargée de s’occuper de William, qui est blâmée et condamnée à mort pour un crime qu’elle n’a pas commis.',
+    winEpilogue: '',
+    safeTitle: 'William Frankenstein vit un autre jour.',
     safeCopy:
-      'Victor t’arrête dans les ruelles. Dans le roman, William meurt étranglé près de Plainpalais et Justine est exécutée pour ce crime-là. Ici, au moins, le petit rentre à Genève.',
+      'Dans le roman, le petit William s’était fait étrangler par toi dans le bois de Plainpalais, mais cette fois, il ressort sain et sauf.',
     safeEpilogue:
       'William retrouve Ernest et Justine, et le portrait de Caroline reste à sa place.',
   }),
@@ -112,7 +112,7 @@ function storyOutcome(ending, character) {
   const name = character.name;
   const safeWord = character.feminine ? 'sauve' : 'sauvé';
   const deadWord = character.feminine ? 'morte' : 'mort';
-  const safeTitle = `${name} est ${safeWord}.`;
+  const safeTitle = character.safeTitle ?? `${name} est ${safeWord}.`;
   const deadTitle = `${name} est ${deadWord}.`;
 
   const outcomes = {
