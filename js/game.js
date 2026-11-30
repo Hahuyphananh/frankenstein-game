@@ -71,8 +71,6 @@ export class Game {
       onResume: () => this.resume(),
       onDifficulty: (id) => this.setDifficulty(id),
       onSound: () => this.toggleSound(),
-      onInstructions: () => this.openInstructions(),
-      onInstructionsClosed: () => this.audio.play('close'),
       onLeaderboard: () => this.openLeaderboard(),
       onLeaderboardClosed: () => this.audio.play('close'),
       onNameSubmit: (name) => this.submitPlayerName(name),
@@ -403,11 +401,6 @@ export class Game {
     this.view.setSound(this.settings.sound);
     this.persist(this.settings);
     if (this.settings.sound) this.audio.play('toggle');
-  }
-
-  openInstructions() {
-    this.audio.play('open');
-    this.view.openInstructions();
   }
 
   openLeaderboard() {

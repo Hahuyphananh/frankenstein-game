@@ -34,8 +34,8 @@ const PALETTES = Object.freeze({
     mouth: '#6d4b3d',
   }),
   creature: Object.freeze({
-    skin: '#7f9d69',
-    skinShadow: '#5f7b4d',
+    skin: '#a68b2c',
+    skinShadow: '#7d6a1f',
     hair: '#10140f',
     hairDark: '#080b08',
     coat: '#252c25',
@@ -53,7 +53,7 @@ const PALETTES = Object.freeze({
     gold: '#b8494e',
     glasses: '#b8b6a6',
     glassShade: '#1a1a17',
-    skinLight: '#93b07b',
+    skinLight: '#c0a63e',
   }),
   justine: Object.freeze({
     skin: '#d9b792',
@@ -526,21 +526,4 @@ export function drawElizabeth(ctx, options = {}) {
 
 export function drawWilliam(ctx, options = {}) {
   drawSprite('william', ctx, options);
-}
-
-/** Paint a crisp idle portrait into a cast canvas in the instructions. */
-export function drawCastPortrait(canvas, kind) {
-  if (!(canvas instanceof HTMLCanvasElement)) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  const { width, height } = canvas;
-  ctx.clearRect(0, 0, width, height);
-  drawSprite(kind, ctx, {
-    x: width / 2,
-    y: height * 0.52,
-    cell: width * 0.78,
-    direction: 'down',
-    frame: 0,
-  });
 }

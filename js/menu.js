@@ -1,9 +1,8 @@
 import { DIFFICULTIES, DIFFICULTY_ORDER } from './config.js';
-import { drawCastPortrait } from './sprites.js';
 import { formatRunTime } from './timer.js';
 
 /**
- * DOM controller for the menu, stage shell and instructions dialog.
+ * DOM controller for the menu and stage shell.
  * It knows nothing about game rules — callbacks are supplied by the Game.
  */
 export class MenuView {
@@ -21,9 +20,7 @@ export class MenuView {
       stage: byId('screen-stage'),
     };
     this.playButton = byId('btn-play');
-    this.instructionsButton = byId('btn-instructions');
     this.difficultyChip = byId('stage-difficulty');
-    this.dialog = byId('instructions-dialog');
     this.radios = [...document.querySelectorAll('input[name="difficulty"]')];
     this.hudLabel = byId('hud-mode-label');
     this.hudTitle = byId('stage-title');
@@ -68,10 +65,8 @@ export class MenuView {
     this.powerKey = '';
     this.victorKey = '';
     this.runTimeKey = '';
-    this.castPortraits = [...document.querySelectorAll('[data-cast]')];
 
     this.bind(byId);
-    this.castPortraits.forEach((canvas) => drawCastPortrait(canvas, canvas.dataset.cast));
   }
 
   bind(byId) {
@@ -84,9 +79,6 @@ export class MenuView {
     byId('btn-pause-restart').addEventListener('click', () => handlers.onPlayAgain?.());
     byId('btn-pause-menu').addEventListener('click', () => handlers.onBack?.());
     byId('btn-back').addEventListener('click', () => handlers.onBack?.());
-    this.instructionsButton.addEventListener('click', () => handlers.onInstructions?.());
-    byId('btn-close-instructions').addEventListener('click', () => this.dialog.close());
-    byId('btn-close-instructions-2').addEventListener('click', () => this.dialog.close());
     this.leaderboardButton.addEventListener('click', () => handlers.onLeaderboard?.());
     byId('btn-close-leaderboard').addEventListener('click', () => this.leaderboardDialog.close());
     byId('btn-close-leaderboard-2').addEventListener('click', () => this.leaderboardDialog.close());
@@ -109,10 +101,6 @@ export class MenuView {
       button.addEventListener('click', () => handlers.onSound?.());
     });
 
-    this.dialog.addEventListener('close', () => handlers.onInstructionsClosed?.());
-    this.dialog.addEventListener('click', (event) => {
-      if (event.target === this.dialog) this.dialog.close();
-    });
     this.leaderboardDialog.addEventListener('close', () => handlers.onLeaderboardClosed?.());
     this.leaderboardDialog.addEventListener('click', (event) => {
       if (event.target === this.leaderboardDialog) this.leaderboardDialog.close();
@@ -434,15 +422,7 @@ export class MenuView {
     window.requestAnimationFrame(() => target.focus({ preventScroll: true }));
   }
 
-  openInstructions() {
-    if (!this.dialog.open) this.dialog.showModal();
-  }
-
-  closeInstructions() {
-    if (this.dialog.open) this.dialog.close();
-  }
-
   isDialogOpen() {
-    return this.dialog.open || this.leaderboardDialog.open || this.nameDialog.open;
+    return this.leaderboardDialog.open || this.nameDialog.open;
   }
 }

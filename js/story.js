@@ -59,13 +59,13 @@ export const PROTECTED_CHARACTERS = Object.freeze({
     sprite: 'elizabeth',
     feminine: true,
     winCopy:
-      'Nuit de noces à Evian : la Créature serre la gorge d’Elizabeth dans la chambre pendant que Victor, pistolet au poing, fouille la maison à la recherche de l’assassin. Il n’arrive que pour la trouver morte.',
+      'Spoiler triste : dans le livre, la Créature tue Elizabeth la nuit de noces, à Evian. Victor est dans la maison, pistolet au poing, et il la cherche partout pendant que ça se passe. Il arrive juste trop tard, et il la trouve morte dans la chambre. Honnêtement, c’est la scène qui m’a le plus marqué.',
     winEpilogue:
-      'Victor jure de consacrer le reste de sa vie à la poursuite de la Créature et la suivra jusqu’aux glaces de l’Arctique.',
+      'Après ça, Victor jure de passer le reste de sa vie à pourchasser la Créature. Il la suit jusque dans les glaces de l’Arctique, et ça finit comme on peut s’imaginer.',
     safeCopy:
-      'Victor vous arrête dans les ruelles. Dans le roman, il ne capture jamais la Créature : après Evian, il la poursuit jusqu’à l’Arctique et meurt d’épuisement à bord du navire de Walton.',
+      'Victor t’attrape avant que t’arrives à Elizabeth. En vrai, dans le roman, il ne réussit jamais à capturer la Créature : après Evian, il la poursuit jusqu’en Arctique et il meurt d’épuisement sur le bateau de Walton. Il n’a jamais eu sa vengeance, mettons.',
     safeEpilogue:
-      'Elizabeth veille Victor cette nuit-là ; la menace proférée sur le Montanvert reste sans effet.',
+      'Cette nuit-là, Elizabeth reste auprès de Victor. La menace qu’il a lancée sur le Montanvert reste sans effet.',
   }),
   henry: Object.freeze({
     id: 'henry',
@@ -75,13 +75,13 @@ export const PROTECTED_CHARACTERS = Object.freeze({
     sprite: 'henry',
     feminine: false,
     winCopy:
-      'En Irlande, la Créature étrangle Henri Clerval sur la lande ; Victor, arrivé trop tard, est jeté en prison pour ce meurtre qu’il n’a pas commis.',
+      'Dans le livre, la Créature étrangle Henri Clerval en Irlande, sur la lande. Victor arrive après le coup, et c’est lui qui se ramasse en prison pour un meurtre qu’il n’a pas commis. C’est vraiment injuste quand on y pense.',
     winEpilogue:
-      'Victor passe des mois dans les geôles irlandaises avant de rentrer à Genève, un deuil de plus sur les épaules.',
+      'Victor passe des mois dans les geôles irlandaises avant de rentrer à Genève, avec un deuil de plus sur les épaules.',
     safeCopy:
-      'Victor vous arrête dans les ruelles. Dans le roman, Clerval est étranglé en Irlande et Victor, accusé du meurtre, croupit en prison ; ici, l’ami rentre vivant.',
+      'Victor t’arrête dans les ruelles. Petit rappel du roman : Clerval se fait étrangler en Irlande et Victor, accusé du meurtre, croupit en prison. Ici, au moins, ton ami rentre vivant.',
     safeEpilogue:
-      'Henri Clerval repart vers l’Écosse comme il l’avait promis à Victor.',
+      'Henri repart vers l’Écosse, comme il l’avait promis à Victor.',
   }),
   william: Object.freeze({
     id: 'william',
@@ -91,13 +91,13 @@ export const PROTECTED_CHARACTERS = Object.freeze({
     sprite: 'william',
     feminine: false,
     winCopy:
-      'Dans le bois de Plainpalais, la Créature étrangle le petit William ; le portrait de Caroline volé dans sa poche fait condamner Justine Moritz.',
+      'C’est le passage qui m’a le plus écoeuré : la Créature étrangle le petit William dans le bois de Plainpalais. Elle lui prend le portrait de Caroline, et c’est Justine qui se fait condamner pour le meurtre. Le pire, c’est que Victor sait très bien qui a fait le coup et qu’il n’ose rien dire.',
     winEpilogue:
-      'Justine avoue sous la pression du prêtre et meurt sur l’échafaud ; Victor, lui, sait qui a réellement tué son frère.',
+      'Justine finit par avouer sous la pression du prêtre, puis elle meurt sur l’échafaud. Victor, lui, garde son secret jusqu’au bout.',
     safeCopy:
-      'Victor vous arrête dans les ruelles. Dans le roman, William meurt étranglé près de Plainpalais et Justine est exécutée pour ce crime ; ici, l’enfant rentre à Genève.',
+      'Victor t’arrête dans les ruelles. Dans le roman, William meurt étranglé près de Plainpalais et Justine est exécutée pour ce crime-là. Ici, au moins, le petit rentre à Genève.',
     safeEpilogue:
-      'William retrouve Ernest et Justine ; le portrait de Caroline reste à sa place.',
+      'William retrouve Ernest et Justine, et le portrait de Caroline reste à sa place.',
   }),
 });
 
