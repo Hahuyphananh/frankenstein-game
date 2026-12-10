@@ -68,6 +68,8 @@ export function generateMazeLayout({
   rng = Math.random,
   columns = DEFAULT_COLUMNS,
   rows = DEFAULT_ROWS,
+  openSquareChance = 0.14,
+  alleyChance = 0.36,
 } = {}) {
   if (columns < 11 || rows < 9) {
     throw new Error('generateMazeLayout: maze is too small.');
@@ -112,12 +114,12 @@ export function generateMazeLayout({
       if (width < 2 || height < 2) continue;
 
       const roll = rng();
-      if (roll < 0.14) {
+      if (roll < openSquareChance) {
         // A small square joins the streets around the block.
         for (let row = startRow; row <= endRow; row += 1) {
           for (let col = startCol; col <= endCol; col += 1) grid[row][col] = TILE.PELLET;
         }
-      } else if (roll < 0.5) {
+      } else if (roll < openSquareChance + alleyChance) {
         // A one-tile alley cuts through the block as an extra route.
         if (rng() < 0.5) {
           const row = startRow + Math.floor(rng() * height);
@@ -145,24 +147,37 @@ function seededRandom(seed) {
   };
 }
 
-const MAP_SEEDS = Object.freeze([
-  0x9e3779b9,
-  0x243f6a88,
-  0xb7e15162,
-  0xdeadbeef,
-  0x12345678,
-  0x0badf00d,
-  0xc0ffee,
-  0xfeedface,
+const MAP_DEFINITIONS = Object.freeze([
+  { seed: 0x9e3779b9, id: 'village-1', label: 'Village 1' },
+  { seed: 0x243f6a88, id: 'village-2', label: 'Village 2' },
+  { seed: 0xb7e15162, id: 'village-3', label: 'Village 3' },
+  { seed: 0xdeadbeef, id: 'village-4', label: 'Village 4' },
+  { seed: 0x12345678, id: 'village-5', label: 'Village 5' },
+  { seed: 0x0badf00d, id: 'village-6', label: 'Village 6' },
+  { seed: 0xc0ffee, id: 'village-7', label: 'Village 7' },
+  { seed: 0xfeedface, id: 'village-8', label: 'Village 8' },
+  // A different level type: almost no open squares, so the village becomes a
+  // tangle of one-tile alleys where the dash matters far more than looping.
+  {
+    seed: 0x1337c0de,
+    id: 'dedale',
+    label: 'Le Dédale',
+    options: { openSquareChance: 0.04, alleyChance: 0.52 },
+  },
 ]);
 
-/** Eight stable villages, generated once and reused across runs. */
+/** Stable villages, generated once and reused across runs. */
 export const MAP_POOL = Object.freeze(
-  MAP_SEEDS.map((seed, index) => {
-    const layout = Object.freeze(generateMazeLayout({ rng: seededRandom(seed) }));
+  MAP_DEFINITIONS.map((definition) => {
+    const layout = Object.freeze(
+      generateMazeLayout({
+        rng: seededRandom(definition.seed),
+        ...definition.options,
+      }),
+    );
     return Object.freeze({
-      id: `village-${index + 1}`,
-      label: `Village ${index + 1}`,
+      id: definition.id,
+      label: definition.label,
       layout,
     });
   }),

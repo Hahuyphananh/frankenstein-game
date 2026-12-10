@@ -1,5 +1,5 @@
 import { Camera } from './camera.js';
-import { VICTOR_POWERS } from './config.js';
+import { FINISH_TIMING, VICTOR_POWERS } from './config.js';
 import { TILE } from './maze.js';
 import {
   drawCreature,
@@ -93,6 +93,12 @@ export class StageRenderer {
     this.height = 1;
     this.dpr = 1;
     this.camera = new Camera();
+    // Measured insets for the HUD and the touch cluster (see setStageInsets).
+    this.hudInset = 0;
+    this.touchInset = 0;
+    this.touchInsetLeft = 0;
+    this.touchInsetRight = 0;
+    this.sideLayout = false;
     this.player = null;
     this.creature = null;
     this.story = null;
@@ -103,6 +109,7 @@ export class StageRenderer {
     this.floorLayer = null;
     this.wallLayer = null;
     this.effects = [];
+    this.finisher = null;
     this.flash = 0;
     this.damage = 0;
     this.arcs = [];
@@ -130,6 +137,34 @@ export class StageRenderer {
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
     this.resize();
+  }
+
+  /**
+   * Closing beat: the camera pushes in on the victim, the impact flashes and
+   * the board cuts to black while the result card fades in over it.
+   */
+  finishStart(x, y) {
+    this.finisher = { x, y, t: 0, sparked: false };
+    this.flash = Math.max(this.flash, 0.24);
+  }
+
+  /** The game owns the timeline; the renderer only reads it. */
+  finishUpdate(t) {
+    const finisher = this.finisher;
+    if (!finisher) return;
+    finisher.t = t;
+
+    if (!finisher.sparked && t >= FINISH_TIMING.impact) {
+      finisher.sparked = true;
+      this.catchEffect(finisher.x, finisher.y, { final: true });
+      this.flash = Math.max(this.flash, 0.6);
+    }
+  }
+
+  finishEnd() {
+    this.finisher = null;
+    this.flash = 0;
+    this.damage = 0;
   }
 
   setScreen(screen) {
@@ -260,15 +295,34 @@ export class StageRenderer {
     this.buildWallLayer();
   }
 
-  /** Fit the board above the fixed command bar; no immersive/fullscreen mode. */
+  /**
+   * Insets measured from the real page chrome. Portrait keeps the touch
+   * cluster below the board; landscape puts it in the side margins instead,
+   * so the board can use the full height.
+   */
+  setStageInsets({ top = null, bottom = null, left = null, right = null, side = null } = {}) {
+    if (Number.isFinite(top)) this.hudInset = top;
+    if (Number.isFinite(bottom)) this.touchInset = bottom;
+    if (Number.isFinite(left)) this.touchInsetLeft = left;
+    if (Number.isFinite(right)) this.touchInsetRight = right;
+    if (typeof side === 'boolean') this.sideLayout = side;
+    this.computeCamera();
+  }
+
+  /** Keep the board clear of the HUD and the touch controls. */
   computeCamera() {
     const stage = this.screen === 'stage';
     const insets = stage
       ? {
-          top: Math.min(120, Math.round(this.height * 0.16)),
-          right: 20,
-          bottom: Math.min(140, Math.round(this.height * 0.12) + 24),
-          left: 20,
+          top: Math.max(Math.min(120, Math.round(this.height * 0.16)), this.hudInset + 12),
+          right: Math.max(20, this.touchInsetRight + 12),
+          // In side layout the controls sit in the margins, so the board may
+          // use the full height instead of reserving room below it.
+          bottom: Math.max(
+            this.sideLayout ? 12 : Math.min(140, Math.round(this.height * 0.12) + 24),
+            this.touchInset + 12,
+          ),
+          left: Math.max(20, this.touchInsetLeft + 12),
         }
       : { top: 0, right: 0, bottom: 0, left: 0 };
 
@@ -479,8 +533,80 @@ export class StageRenderer {
   }
 
   draw() {
-    const { ctx } = this;
     if (!this.backdrop) return;
+    if (this.finisher) {
+      this.drawFinishFrame();
+      return;
+    }
+    this.drawWorld();
+  }
+
+  /** Zoom, shake and fade wrapped around the normal board pass. */
+  drawFinishFrame() {
+    const { ctx } = this;
+    const finisher = this.finisher;
+    const t = finisher.t;
+    const point = this.camera.toScreen(finisher.x, finisher.y);
+    const reduced = !this.animate;
+
+    // Ease the push-in, then add a short extra shove on impact.
+    const eased = 1 - Math.pow(1 - Math.min(1, t / FINISH_TIMING.impact), 3);
+    const shove = Math.max(0, Math.min(1, (t - FINISH_TIMING.impact) / 0.22));
+    const zoom = 1 + (eased * 0.12 + shove * 0.1) * (reduced ? 0.35 : 1);
+
+    // Impact shake decays quickly; reduced motion never shakes.
+    const sinceImpact = t - FINISH_TIMING.impact;
+    const shake = reduced || sinceImpact < 0 || sinceImpact > 0.26
+      ? 0
+      : (1 - sinceImpact / 0.26) * 6;
+
+    ctx.save();
+    ctx.translate(point.x + Math.sin(t * 94) * shake, point.y + Math.cos(t * 71) * shake);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-point.x, -point.y);
+    this.drawWorld();
+    ctx.restore();
+
+    // The edges close in while the board pushes forward.
+    const vignette = Math.min(1, t / 0.5) * 0.45;
+    if (vignette > 0) {
+      const radius = Math.max(this.width, this.height) * 0.72;
+      const gradient = ctx.createRadialGradient(
+        this.width / 2,
+        this.height / 2,
+        radius * 0.34,
+        this.width / 2,
+        this.height / 2,
+        radius,
+      );
+      gradient.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      gradient.addColorStop(1, `rgba(0, 0, 0, ${vignette})`);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
+
+    // One white burn at the moment of contact.
+    if (sinceImpact >= 0) {
+      const burn = Math.max(0, 1 - sinceImpact / 0.18);
+      if (burn > 0) {
+        ctx.fillStyle = `rgba(255, 240, 214, ${burn * 0.55})`;
+        ctx.fillRect(0, 0, this.width, this.height);
+      }
+    }
+
+    // Cut to black before the result card appears.
+    const fade = Math.max(
+      0,
+      Math.min(1, (t - FINISH_TIMING.blackout) / (FINISH_TIMING.total - FINISH_TIMING.blackout)),
+    );
+    if (fade > 0) {
+      ctx.fillStyle = `rgba(3, 4, 6, ${fade})`;
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
+  }
+
+  drawWorld() {
+    const { ctx } = this;
 
     ctx.fillStyle = this.backdrop;
     ctx.fillRect(0, 0, this.width, this.height);
@@ -519,6 +645,7 @@ export class StageRenderer {
 
     if (stage && this.story?.elizabeth) this.drawProtectedPersonSprite();
     if (stage && this.creature) this.drawCreatureSprite();
+    if (stage && this.player?.clone) this.drawClone();
     if (stage && this.player) this.drawPlayer();
     if (stage) {
       this.drawEffects();
@@ -543,10 +670,33 @@ export class StageRenderer {
     ctx.fillRect(0, 0, this.width, this.height);
   }
 
-  drawPlayer() {
-    // During Brume Victor is completely invisible: no body, no aura, no wake.
-    if (this.player.invisible) return;
+  /** Victor's double: the same sprite, translucent, ringed in cold violet. */
+  drawClone() {
+    const clone = this.player?.clone;
+    if (!clone) return;
 
+    const point = this.camera.toScreen(clone.x, clone.y);
+    const direction = clone.direction?.name ?? 'down';
+    const frame = clone.moving ? Math.floor(this.time * 9) % 2 : 0;
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const pulse = this.animate ? 0.5 + 0.5 * Math.sin(this.time * 6) : 0.7;
+
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    drawVictor(ctx, { x: point.x, y: point.y, cell, direction, frame });
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, cell * (0.62 + pulse * 0.06), 0, TAU);
+    ctx.strokeStyle = `rgba(185, 167, 255, ${0.26 + pulse * 0.22})`;
+    ctx.lineWidth = Math.max(1, cell * 0.04);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawPlayer() {
     const point = this.camera.toScreen(this.player.x, this.player.y);
     const direction = this.player.direction?.name ?? this.playerFacing;
     this.playerFacing = direction;

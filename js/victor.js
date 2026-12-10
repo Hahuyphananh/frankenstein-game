@@ -4,7 +4,7 @@ import {
   VICTOR_POWER_CYCLE,
   VICTOR_POWER_EFFECTS,
 } from './config.js';
-import { DIRECTIONS, walkableNeighbors } from './maze.js';
+import { DIRECTIONS, walkableNeighbors, walkableTiles } from './maze.js';
 import { buildDistanceField, fieldDistance } from './pathing.js';
 
 const OPPOSITE = Object.freeze({
@@ -18,14 +18,13 @@ const OPPOSITE = Object.freeze({
  * Victor Frankenstein, now entirely AI-controlled.
  *
  * He follows the shortest route to the Creature's current tile at a slightly
- * lower speed than the player. He is always under exactly one of his four
- * powers and switches to the next when the current phase expires:
+ * lower speed than the player. He is always under exactly one of his powers
+ * and switches to the next when the current phase expires:
  *
  *   rage    pure pursuit at top speed ("maddening rage")
  *   eclair  blinks several tiles toward the Creature (the spark of life)
- *   brume   vanishes completely for a shorter phase (the mists where the
- *           Creature appears)
- *   pacte   runs to guard the protected person (his vow to Elizabeth)
+ *   clone   splits off a second hunter that pursues with no powers and is
+ *           dissolved when the phase ends
  */
 export class VictorHunter extends GridActor {
   constructor({
@@ -63,7 +62,7 @@ export class VictorHunter extends GridActor {
     this.powerCooldownFor = 0;
     this.powerIndex = 1;
     this.activePower = this.powerCycle?.[0] ?? 'rage';
-    this.guarding = this.activePower === 'pacte';
+    this.clone = null;
     this.blinks = 0;
     const effect = this.powerEffects?.[this.activePower] ?? {};
     this.powerSpeedScale = effect.speedScale ?? 1;
@@ -96,12 +95,7 @@ export class VictorHunter extends GridActor {
     return this.powerCycle[this.powerIndex % this.powerCycle.length] ?? 'rage';
   }
 
-  /** Brume is the only phase where Victor disappears completely. */
-  get invisible() {
-    return this.activePower === 'brume';
-  }
-
-  /** Phase length of the active power; Brume is shorter than the rest. */
+  /** Phase length of the active power. */
   get activePowerDuration() {
     const effect = this.powerEffects?.[this.activePower] ?? {};
     return this.powerDuration * (effect.durationScale ?? 1);
@@ -115,6 +109,7 @@ export class VictorHunter extends GridActor {
     this.speed = this.speedForPower();
 
     super.update(dt, context);
+    if (this.clone) this.clone.update(dt, context);
   }
 
   /** Rage is the only power that pushes Victor past his surge speed. */
@@ -124,9 +119,11 @@ export class VictorHunter extends GridActor {
   }
 
   advancePower(context) {
+    // The previous double dissolves the moment the next power begins.
+    this.clone = null;
+
     this.activePower = this.nextPower;
     this.powerIndex += 1;
-    this.guarding = this.activePower === 'pacte';
 
     const effect = this.powerEffects[this.activePower] ?? {};
     this.powerSpeedScale = effect.speedScale ?? 1;
@@ -139,13 +136,45 @@ export class VictorHunter extends GridActor {
         effect.blinkStop ?? 3,
       );
     }
+
+    if (this.activePower === 'clone') {
+      this.clone = this.createClone(context?.goal);
+    }
+  }
+
+  /** A powerless duplicate that hunts on its own until the phase ends. */
+  createClone(goal = null) {
+    const spawn = this.cloneSpawn(goal);
+    return new VictorClone({
+      maze: this.maze,
+      spawn,
+      speed: this.huntSpeed ?? this.speed,
+      rng: this.rng,
+    });
+  }
+
+  /** A street tile a few blocks from the Creature, clear of Victor himself. */
+  cloneSpawn(goal) {
+    const streets = walkableTiles(this.maze);
+    const distance = (a, b) =>
+      Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
+
+    const ideal = streets.filter((tile) => {
+      const fromCreature = goal ? distance(tile, goal) : 6;
+      return fromCreature >= 4 && fromCreature <= 8 && distance(tile, this) >= 2;
+    });
+    const fallback = streets.filter(
+      (tile) => distance(tile, this) >= 1 && (!goal || distance(tile, goal) >= 3),
+    );
+    const candidates = ideal.length ? ideal : fallback;
+    if (!candidates.length) return Object.freeze({ col: this.col, row: this.row });
+
+    const tile = candidates[Math.floor(this.rng() * candidates.length)];
+    return Object.freeze({ col: tile.col, row: tile.row });
   }
 
   chooseDirection(context) {
-    const goal = context?.goal;
-    const guard = this.guarding ? context?.protect ?? null : null;
-    const intercepts = Boolean(guard && goal) && this.withinGuardReach(goal, guard);
-    const target = intercepts ? goal : guard ?? goal;
+    const target = context?.goal ?? null;
     const options = walkableNeighbors(this.maze, this.col, this.row);
     if (!options.length) {
       this.direction = null;
@@ -158,14 +187,6 @@ export class VictorHunter extends GridActor {
     }
 
     const field = this.fieldFor(target);
-
-    // Out of reach he stands guard beside the protected person instead of
-    // following the Creature; inside guardRadius he leaves the post to cut
-    // the Creature off.
-    if (guard && !intercepts && fieldDistance(field, this.maze, this.col, this.row) <= 1) {
-      this.direction = null;
-      return;
-    }
 
     let best = Infinity;
     const bestDirections = [];
@@ -192,13 +213,6 @@ export class VictorHunter extends GridActor {
 
     const pool = bestDirections.length ? bestDirections : options;
     this.direction = pool[Math.floor(this.rng() * pool.length)];
-  }
-
-  /** True when the Creature is close enough to the protected person to strike. */
-  withinGuardReach(goal, guard) {
-    const radius = this.powerEffects.pacte?.guardRadius ?? 0;
-    if (!(radius > 0)) return false;
-    return Math.hypot(goal.x - guard.x, goal.y - guard.y) <= radius;
   }
 
   /** Random legal movement when no target is known yet. */
@@ -255,6 +269,77 @@ export class VictorHunter extends GridActor {
   }
 
   /** BFS is cached per target tile, so it runs at most once per tile change. */
+  fieldFor(goal) {
+    const key = `${goal.col},${goal.row}`;
+    if (this.goalKey !== key || !this.goalField) {
+      this.goalField = buildDistanceField(this.maze, goal);
+      this.goalKey = key;
+    }
+    return this.goalField;
+  }
+
+  invalidatePathing() {
+    this.goalKey = null;
+    this.goalField = null;
+  }
+}
+
+/**
+ * Victor's double. It carries no power: no rage speed, no blink, no guard
+ * post. It simply walks the shortest route to the Creature, which makes it a
+ * second, slower threat to account for while the phase lasts.
+ */
+export class VictorClone extends GridActor {
+  constructor({ maze, spawn, speed, rng = Math.random }) {
+    super({ maze, spawn, speed });
+    this.rng = rng;
+    this.goalKey = null;
+    this.goalField = null;
+  }
+
+  chooseDirection(context) {
+    const goal = context?.goal ?? null;
+    const options = walkableNeighbors(this.maze, this.col, this.row);
+    if (!options.length) {
+      this.direction = null;
+      return;
+    }
+
+    if (!goal) {
+      this.wander(options);
+      return;
+    }
+
+    const field = this.fieldFor(goal);
+    let best = Infinity;
+    const bestDirections = [];
+
+    for (const direction of options) {
+      const distance = fieldDistance(
+        field,
+        this.maze,
+        this.col + direction.x,
+        this.row + direction.y,
+      );
+      if (distance < 0) continue;
+
+      if (distance < best) {
+        best = distance;
+        bestDirections.length = 0;
+        bestDirections.push(direction);
+      } else if (Math.abs(distance - best) < 1e-9) {
+        bestDirections.push(direction);
+      }
+    }
+
+    const pool = bestDirections.length ? bestDirections : options;
+    this.direction = pool[Math.floor(this.rng() * pool.length)];
+  }
+
+  wander(options) {
+    this.direction = options[Math.floor(this.rng() * options.length)] ?? options[0];
+  }
+
   fieldFor(goal) {
     const key = `${goal.col},${goal.row}`;
     if (this.goalKey !== key || !this.goalField) {

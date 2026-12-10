@@ -1426,12 +1426,8 @@
   --cycle-color: #7fd7ff;
 }
 
-.power__cycle span[data-power="brume"] {
-  --cycle-color: #b8d8c8;
-}
-
-.power__cycle span[data-power="pacte"] {
-  --cycle-color: #ffd166;
+.power__cycle span[data-power="clone"] {
+  --cycle-color: #b9a7ff;
 }
 
 .power__cycle span.is-next {
@@ -1528,4 +1524,319 @@
     letter-spacing: 0;
   }
 
+}
+
+/* --------------------------------------------------------------------------
+   Touch controls
+   Hidden on fine-pointer devices; the game also hides them outside play.
+   -------------------------------------------------------------------------- */
+
+.touch {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .touch {
+    --touch-size: clamp(56px, 15vw, 70px);
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 4;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    padding:
+      0 max(16px, env(safe-area-inset-left))
+      calc(16px + env(safe-area-inset-bottom, 0px))
+      max(16px, env(safe-area-inset-right));
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* The keyboard legend would sit under the pad. */
+  .stage-bar {
+    display: none;
+  }
+
+  .touch__pad {
+    display: grid;
+    grid-template-columns: repeat(3, var(--touch-size));
+    grid-template-rows: repeat(3, var(--touch-size));
+    gap: 8px;
+    pointer-events: auto;
+  }
+
+  .touch__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+    pointer-events: auto;
+  }
+
+  .touch__btn--pause {
+    width: calc(var(--touch-size) * 1.45);
+    height: calc(var(--touch-size) * 0.72);
+    border-radius: 10px;
+    font-size: 0.58rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgba(239, 232, 214, 0.72);
+  }
+
+  .touch__btn {
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: rgba(6, 10, 14, 0.72);
+    color: var(--bone);
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    line-height: 1;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+    pointer-events: auto;
+    transition:
+      background 0.12s var(--ease),
+      border-color 0.12s var(--ease),
+      transform 0.08s var(--ease);
+  }
+
+  .touch__btn:active {
+    border-color: rgba(214, 179, 106, 0.6);
+    background: rgba(214, 179, 106, 0.18);
+    transform: scale(0.96);
+  }
+
+  .touch__btn:focus-visible {
+    outline: 2px solid var(--acid);
+    outline-offset: 2px;
+  }
+
+  .touch__btn--up {
+    grid-area: 1 / 2;
+  }
+
+  .touch__btn--left {
+    grid-area: 2 / 1;
+  }
+
+  .touch__btn--right {
+    grid-area: 2 / 3;
+  }
+
+  .touch__btn--down {
+    grid-area: 3 / 2;
+  }
+
+  .touch__btn--dash {
+    width: calc(var(--touch-size) * 1.45);
+    height: calc(var(--touch-size) * 1.45);
+    border-radius: 50%;
+    border-color: rgba(214, 179, 106, 0.55);
+    background: rgba(214, 179, 106, 0.1);
+    color: var(--acid);
+    font-size: 0.64rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  /* Swipes must not pan or pull-to-refresh the page while playing. */
+  body[data-screen="stage"] {
+    touch-action: none;
+    overscroll-behavior: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Analytics consent banner
+   -------------------------------------------------------------------------- */
+
+.consent {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  left: max(16px, env(safe-area-inset-left));
+  z-index: 7;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.consent__inner {
+  width: min(560px, 100%);
+  padding: 18px 20px;
+  border: 1px solid var(--line-strong);
+  border-top-color: var(--acid);
+  background: rgba(6, 11, 14, 0.97);
+  box-shadow: 0 24px 80px -30px #000;
+  pointer-events: auto;
+}
+
+.consent__title {
+  margin: 6px 0 8px;
+  font-family: var(--serif);
+  font-size: 1.1rem;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--bone);
+}
+
+.consent__copy {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: rgba(239, 232, 214, 0.68);
+}
+
+.consent__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+@media (max-width: 540px) {
+  .consent__actions > .btn {
+    flex: 1 1 0;
+  }
+}
+
+/* Short landscape phones get a smaller pad so it stays clear of the HUD. */
+@media (hover: none) and (pointer: coarse) and (max-height: 520px) {
+  .touch {
+    --touch-size: clamp(42px, 9vh, 54px);
+  }
+
+  .touch__btn--pause {
+    height: calc(var(--touch-size) * 0.78);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Mobile stage layout
+   The board is a fixed canvas, so the HUD must stay compact and predictable
+   instead of wrapping onto the maze.
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 540px) {
+  .hud {
+    gap: 10px;
+    padding-bottom: 10px;
+  }
+
+  .hud__title-wrap {
+    min-width: 0;
+  }
+
+  .hud__title {
+    margin-top: 3px;
+    font-size: 0.92rem;
+    line-height: 1.18;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hud__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .hud .power,
+  .hud .timer {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .timer__compare {
+    display: none;
+  }
+}
+
+/* Landscape phones: the title block is not worth 60px of board height. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .hud {
+    align-items: center;
+    gap: 6px;
+    padding-bottom: 8px;
+  }
+
+  .hud__title-wrap {
+    display: none;
+  }
+
+  .hud__actions {
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+
+  .timer__compare {
+    display: none;
+  }
+}
+
+/* Narrow landscape: drop the labels that do not need to stay in sight. */
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 719px) {
+  .hud .power {
+    padding: 7px 8px;
+  }
+
+  .hud .sound-toggle span[data-sound-label] {
+    display: none;
+  }
+
+  .hud .sound-toggle {
+    padding-inline: 8px;
+  }
+
+  /* Keep the campaign step chip; the difficulty is already chosen. */
+  .hud #stage-difficulty {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Instructions on touch
+   The objective explains the goal, so it comes back on phones, clamped to two
+   lines. Desktop keeps it hidden: its camera reserves no room for the text.
+   -------------------------------------------------------------------------- */
+
+@media (hover: none) and (pointer: coarse) {
+  .hud__objective {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    max-width: none;
+    margin-top: 5px;
+    font-size: 0.56rem;
+    line-height: 1.45;
+  }
+}
+
+/* Too short for the text without starving the maze. */
+@media (hover: none) and (pointer: coarse) and (max-height: 619px) {
+  .hud__objective {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Closing beat
+   The HUD and the keyboard legend step aside so the board can cut to black.
+   -------------------------------------------------------------------------- */
+
+.screen--stage.is-finishing .hud,
+.screen--stage.is-finishing .stage-bar {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
 }

@@ -140,6 +140,12 @@ function storyOutcome(ending, character) {
       copy: character.safeCopy,
       epilogue: character.safeEpilogue,
     },
+    cloneCaught: {
+      label: 'Victor gagne',
+      title: safeTitle,
+      copy: character.safeCopy,
+      epilogue: character.safeEpilogue,
+    },
     creatureTimeout: {
       label: 'Temps écoulé',
       title: safeTitle,

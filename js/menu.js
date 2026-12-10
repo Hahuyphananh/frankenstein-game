@@ -21,6 +21,7 @@ export class MenuView {
     };
     this.playButton = byId('btn-play');
     this.difficultyChip = byId('stage-difficulty');
+    this.stageProgress = byId('stage-progress');
     this.radios = [...document.querySelectorAll('input[name="difficulty"]')];
     this.hudLabel = byId('hud-mode-label');
     this.hudTitle = byId('stage-title');
@@ -62,6 +63,12 @@ export class MenuView {
     this.nameForm = byId('name-form');
     this.nameInput = byId('player-name');
     this.nameError = byId('name-error');
+    this.touchControls = byId('touch-controls');
+    this.touchPad = this.touchControls.querySelector('.touch__pad');
+    this.touchActions = this.touchControls.querySelector('.touch__actions');
+    this.hud = document.querySelector('#screen-stage .hud');
+    this.consentBanner = byId('consent-banner');
+    this.privacyButton = byId('btn-privacy');
     this.powerKey = '';
     this.victorKey = '';
     this.runTimeKey = '';
@@ -76,10 +83,17 @@ export class MenuView {
     this.playAgainButton.addEventListener('click', () => handlers.onPlayAgain?.());
     byId('btn-result-menu').addEventListener('click', () => handlers.onBack?.());
     this.resumeButton.addEventListener('click', () => handlers.onResume?.());
-    byId('btn-pause-restart').addEventListener('click', () => handlers.onPlayAgain?.());
+    byId('btn-pause-restart').addEventListener('click', () => handlers.onRestart?.());
     byId('btn-pause-menu').addEventListener('click', () => handlers.onBack?.());
     byId('btn-back').addEventListener('click', () => handlers.onBack?.());
     this.leaderboardButton.addEventListener('click', () => handlers.onLeaderboard?.());
+    this.privacyButton.addEventListener('click', () => handlers.onPrivacy?.());
+    byId('btn-consent-accept').addEventListener('click', () =>
+      handlers.onConsent?.('granted'),
+    );
+    byId('btn-consent-refuse').addEventListener('click', () =>
+      handlers.onConsent?.('denied'),
+    );
     byId('btn-close-leaderboard').addEventListener('click', () => this.leaderboardDialog.close());
     byId('btn-close-leaderboard-2').addEventListener('click', () => this.leaderboardDialog.close());
     this.nameForm.addEventListener('submit', (event) => {
@@ -134,14 +148,23 @@ export class MenuView {
   }
 
   /** The stage objective, controls and power panels follow the level. */
-  setStage(protectedCharacter = null, difficulty = null) {
+  setStage(protectedCharacter = null, difficulty = null, campaign = null) {
     const protectedName = protectedCharacter?.name ?? 'la personne protégée';
     const phase = difficulty?.victorPowerDuration ?? 3.5;
     const fr = (value) => String(value).replace('.', ',');
+    const total = campaign?.total ?? 1;
+    const index = Math.min(total, (campaign?.index ?? 0) + 1);
+    const stageTitle = campaign?.stage?.title ?? '';
 
-    this.hudLabel.textContent = 'Frankenstein · nuit';
+    this.hudLabel.textContent =
+      total > 1 ? `Frankenstein · nuit · Étape ${index}/${total}` : 'Frankenstein · nuit';
     this.hudTitle.textContent = `Atteindre ${protectedName}`;
-    this.hudObjective.textContent = `Vous êtes la Créature. Rejoignez ${protectedName} sans être touché par Victor, qui change de pouvoir toutes les ${fr(phase)} secondes environ, sans pause.`;
+    this.hudObjective.textContent =
+      total > 1
+        ? `Étape ${index} sur ${total}${stageTitle ? ` · ${stageTitle}` : ''}. Vous êtes la Créature : rejoignez ${protectedName} sans être touché par Victor, qui change de pouvoir toutes les ${fr(phase)} secondes environ.`
+        : `Vous êtes la Créature. Rejoignez ${protectedName} sans être touché par Victor, qui change de pouvoir toutes les ${fr(phase)} secondes environ, sans pause.`;
+    this.stageProgress.textContent = `Étape ${index}/${total}`;
+    this.stageProgress.hidden = total <= 1;
     this.pauseCopy.textContent = `La partie est en pause. ${protectedName} vous attend dans les ruelles.`;
     this.stageMoveHint.innerHTML =
       '<span class="stage-bar__keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>ou les flèches pour déplacer la Créature</span><span class="stage-bar__keys"><kbd>Espace</kbd></span><span>ruée</span>';
@@ -303,6 +326,8 @@ export class MenuView {
     timeMs = null,
     record = null,
     mapLabel = '',
+    stage = null,
+    nextTargetName = '',
   } = {}) {
     const lost = outcome === 'lost';
     const title = this.stageResult.querySelector('#stage-result-title');
@@ -324,6 +349,14 @@ export class MenuView {
       this.resultEpilogue.hidden = true;
     }
 
+    // A campaign win between hunts is a checkpoint, not the end of the run.
+    const intermediate = outcome === 'won' && Boolean(stage) && !stage.isFinal;
+    if (intermediate) {
+      this.resultLabel.textContent = `Étape ${stage.index}/${stage.total} réussie`;
+    } else if (outcome === 'won' && stage?.isFinal) {
+      this.resultLabel.textContent = 'Campagne terminée';
+    }
+
     const hasTime = Number.isFinite(timeMs) && timeMs >= 0;
     this.resultStats.hidden = !hasTime;
     this.resultTime.textContent = hasTime
@@ -336,7 +369,11 @@ export class MenuView {
         : `${record.rank}e temps sur cette difficulté.`
       : '';
 
-    this.playAgainButton.textContent = 'Recommencer';
+    this.playAgainButton.textContent = intermediate
+      ? nextTargetName
+        ? `Étape suivante · ${nextTargetName}`
+        : 'Étape suivante'
+      : 'Recommencer';
     this.stageResult.hidden = false;
     window.requestAnimationFrame(() => this.playAgainButton.focus({ preventScroll: true }));
   }
@@ -402,6 +439,55 @@ export class MenuView {
     this.stageResult.hidden = true;
   }
 
+  /** Shown on touch devices by the stylesheet; hidden by the game state. */
+  setTouchControls(visible) {
+    this.touchControls.hidden = !visible;
+  }
+
+  /**
+   * Real chrome sizes around the board. Null fields leave the renderer's
+   * previous value alone, so hiding the controls mid-run never moves the
+   * board and causes a jump.
+   */
+  stageInsets() {
+    // Desktops keep the fixed insets the full-width HUD was designed around;
+    // the measured chrome is only needed where the controls take space.
+    if (!window.matchMedia('(hover: none) and (pointer: coarse)').matches) return null;
+
+    const hud = this.hud?.getBoundingClientRect();
+    // The inset is measured from the viewport top, so use the HUD's bottom
+    // edge, not its height (the shell already offsets it).
+    const insets = { top: hud ? Math.round(hud.bottom) : null };
+
+    const cluster = this.touchControls;
+    if (!cluster || cluster.hidden || getComputedStyle(cluster).display === 'none') {
+      return insets;
+    }
+
+    if (window.innerWidth > window.innerHeight) {
+      // Landscape: pad and actions sit in the margins, not under the board.
+      insets.left = Math.round(this.touchPad.getBoundingClientRect().right);
+      insets.right = Math.round(window.innerWidth - this.touchActions.getBoundingClientRect().left);
+      insets.bottom = 0;
+      insets.side = true;
+    } else {
+      insets.bottom = Math.round(cluster.getBoundingClientRect().height);
+      insets.left = 0;
+      insets.right = 0;
+      insets.side = false;
+    }
+
+    return insets;
+  }
+
+  showConsentBanner() {
+    this.consentBanner.hidden = false;
+  }
+
+  hideConsentBanner() {
+    this.consentBanner.hidden = true;
+  }
+
   setSound(enabled) {
     this.soundLabels.forEach((label) => {
       label.textContent = enabled ? 'Son activé' : 'Son coupé';
@@ -412,10 +498,17 @@ export class MenuView {
     });
   }
 
+  /** The chrome steps aside while the closing beat plays on the board. */
+  setFinishing(active) {
+    this.screens.stage.classList.toggle('is-finishing', Boolean(active));
+  }
+
   showScreen(name) {
     for (const [key, element] of Object.entries(this.screens)) {
       element.hidden = key !== name;
     }
+    // The consent banner belongs to the menu, never over the board.
+    if (name === 'stage') this.hideConsentBanner();
     document.body.dataset.screen = name;
 
     const target = name === 'stage' ? this.screens.stage : this.playButton;

@@ -27,6 +27,7 @@ function boot() {
   // Opt-in handle for automated checks; never exposed for normal play.
   if (new URLSearchParams(window.location.search).has('debug')) {
     window.__FRANKENSTEIN_GAME__ = game;
+    window.__FRANKENSTEIN_ANALYTICS__ = game.analytics;
   }
 
   document.documentElement.dataset.app = 'ready';

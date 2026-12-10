@@ -80,6 +80,9 @@
                   <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
                   <span data-sound-label>Son activé</span>
                 </button>
+                <button class="btn btn--ghost btn--small" id="btn-privacy" type="button">
+                  Confidentialité
+                </button>
               </div>
 
               <button class="btn btn--ghost btn--records" id="btn-leaderboard" type="button">
@@ -129,8 +132,7 @@
                 <span class="power__cycle" id="stage-victor-cycle" aria-hidden="true">
                   <span data-power="rage">Rage</span>
                   <span data-power="eclair">Éclair</span>
-                  <span data-power="brume">Brume</span>
-                  <span data-power="pacte">Serment</span>
+                  <span data-power="clone">Clone</span>
                 </span>
               </div>
               <div
@@ -163,6 +165,7 @@
                 </span>
               </div>
               <span class="chip" id="stage-difficulty" data-level="normal">npc</span>
+              <span class="chip" id="stage-progress" data-level="normal" hidden>Étape 1/3</span>
               <button
                 class="btn btn--ghost btn--small sound-toggle"
                 data-sound-toggle
@@ -233,6 +236,61 @@
                 <button class="btn btn--ghost" id="btn-result-menu" type="button">Menu</button>
               </div>
             </section>
+          </div>
+
+          <div class="touch" id="touch-controls" hidden>
+            <div class="touch__pad" role="group" aria-label="Déplacement de la Créature">
+              <button
+                class="touch__btn touch__btn--up"
+                type="button"
+                data-touch-dir="up"
+                aria-label="Aller en haut"
+              >
+                &#9650;
+              </button>
+              <button
+                class="touch__btn touch__btn--left"
+                type="button"
+                data-touch-dir="left"
+                aria-label="Aller à gauche"
+              >
+                &#9664;
+              </button>
+              <button
+                class="touch__btn touch__btn--right"
+                type="button"
+                data-touch-dir="right"
+                aria-label="Aller à droite"
+              >
+                &#9654;
+              </button>
+              <button
+                class="touch__btn touch__btn--down"
+                type="button"
+                data-touch-dir="down"
+                aria-label="Aller en bas"
+              >
+                &#9660;
+              </button>
+            </div>
+            <div class="touch__actions">
+              <button
+                class="touch__btn touch__btn--pause"
+                type="button"
+                data-touch-pause
+                aria-label="Mettre la partie en pause"
+              >
+                Pause
+              </button>
+              <button
+                class="touch__btn touch__btn--dash"
+                type="button"
+                data-touch-dash
+                aria-label="Déclencher la ruée"
+              >
+                Ruée
+              </button>
+            </div>
           </div>
 
           <div class="stage-result" id="stage-pause" hidden>
@@ -336,6 +394,33 @@
         </footer>
       </form>
     </dialog>
+
+    <section
+      class="consent"
+      id="consent-banner"
+      aria-labelledby="consent-title"
+      aria-describedby="consent-copy"
+      hidden
+    >
+      <div class="consent__inner">
+        <p class="label">Mesure d’audience</p>
+        <h2 class="consent__title" id="consent-title">Aider à améliorer Frankenstein</h2>
+        <p class="consent__copy" id="consent-copy">
+          Les parties jouées seraient mesurées de façon anonyme : difficulté, durée,
+          victoire ou défaite. Aucun identifiant, aucune donnée personnelle, aucun
+          partage publicitaire, et rien n’est envoyé sans votre accord. Refuser ne
+          change rien au jeu.
+        </p>
+        <div class="consent__actions">
+          <button class="btn btn--ghost btn--small" id="btn-consent-refuse" type="button">
+            Refuser
+          </button>
+          <button class="btn btn--primary btn--small" id="btn-consent-accept" type="button">
+            Accepter
+          </button>
+        </div>
+      </div>
+    </section>
 
     <noscript>
       <p class="noscript">

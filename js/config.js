@@ -6,7 +6,16 @@
 
 export const SETTINGS_COOKIE = 'frankenstein_settings_v1';
 export const PLAYER_NAME_COOKIE = 'frankenstein_player_name_v1';
-export const LEADERBOARD_COOKIE_PREFIX = 'frankenstein_leaderboard_v1_';
+// v2: records now time a three-stage campaign, so single-stage times from v1
+// are no longer comparable and start a fresh board.
+export const LEADERBOARD_COOKIE_PREFIX = 'frankenstein_leaderboard_v2_';
+
+/** Closing beat: freeze, impact, cut to black, then the result card. */
+export const FINISH_TIMING = Object.freeze({
+  impact: 0.34,
+  blackout: 0.86,
+  total: 1.4,
+});
 
 // Read once to migrate records saved by the previous localStorage version.
 export const LEGACY_SETTINGS_KEY = 'frankenstein:settings:v1';
@@ -70,41 +79,30 @@ export const VICTOR_POWERS = Object.freeze({
     rgb: '127, 215, 255',
     note: 'l’étincelle de vie le téléporte de sept cases vers vous',
   }),
-  brume: Object.freeze({
-    id: 'brume',
-    label: 'Brume',
-    color: '#b8d8c8',
-    soft: 'rgba(184, 216, 200, 0.1)',
-    rgb: '184, 216, 200',
-    note: 'la brume l’efface complètement et il se rapproche sans qu’on le voie',
-  }),
-  pacte: Object.freeze({
-    id: 'pacte',
-    label: 'Serment',
-    color: '#ffd166',
-    soft: 'rgba(255, 209, 102, 0.12)',
-    rgb: '255, 209, 102',
-    note: 'son serment le pousse à garder la personne protégée et à charger ce qui l’approche',
+  clone: Object.freeze({
+    id: 'clone',
+    label: 'Clone',
+    color: '#b9a7ff',
+    soft: 'rgba(185, 167, 255, 0.12)',
+    rgb: '185, 167, 255',
+    note: 'il se dédouble et son double vous traque sans aucun pouvoir',
   }),
 });
 
-export const VICTOR_POWER_CYCLE = Object.freeze(['rage', 'eclair', 'brume', 'pacte']);
+export const VICTOR_POWER_CYCLE = Object.freeze(['rage', 'eclair', 'clone']);
 
 /**
  * Per-power movement adjustments.
  *
- *   rage    a small edge over his hunt speed (the "maddening rage"), no longer
- *           the big surge it used to be
+ *   rage    a small edge over his hunt speed (the "maddening rage")
  *   eclair  a long blink: seven tiles toward the Creature, stopping two short
- *   brume   complete invisibility, but its phase is shorter than the others
- *   pacte   guards at full hunt speed and charges anything that comes within
- *           guardRadius tiles of the protected person
+ *   clone   splits off a double that hunts at plain chase speed with no power
+ *           of its own; it vanishes when the phase ends
  */
 export const VICTOR_POWER_EFFECTS = Object.freeze({
   rage: Object.freeze({ speedScale: 1.05 }),
   eclair: Object.freeze({ blinkSteps: 7, blinkStop: 2 }),
-  brume: Object.freeze({ speedScale: 0.9, durationScale: 0.55 }),
-  pacte: Object.freeze({ speedScale: 1, guardRadius: 6 }),
+  clone: Object.freeze({ speedScale: 1 }),
 });
 
 export const DIFFICULTIES = Object.freeze({
@@ -141,6 +139,59 @@ export const DIFFICULTIES = Object.freeze({
 });
 
 export const DIFFICULTY_ORDER = Object.freeze(['easy', 'normal', 'hard']);
+
+/**
+ * One campaign is three consecutive hunts, each against someone Victor cares
+ * about. The scales are applied on top of the chosen difficulty, so the
+ * pressure always rises from the first stage to the last whatever the base
+ * setting: Victor closes faster and switches powers sooner, and the target
+ * runs harder to escape.
+ */
+export const CAMPAIGN_STAGES = Object.freeze([
+  Object.freeze({
+    id: 'approach',
+    label: 'Approche',
+    title: 'L’approche',
+    characterId: 'william',
+    victorSpeedScale: 0.9,
+    victorPowerScale: 1.15,
+    targetSpeedScale: 1,
+  }),
+  Object.freeze({
+    id: 'round',
+    label: 'Ronde',
+    title: 'La ronde',
+    characterId: 'henry',
+    victorSpeedScale: 1,
+    victorPowerScale: 1,
+    targetSpeedScale: 1.1,
+  }),
+  Object.freeze({
+    id: 'oath',
+    label: 'Serment',
+    title: 'Le serment',
+    characterId: 'elizabeth',
+    victorSpeedScale: 1.1,
+    victorPowerScale: 0.85,
+    targetSpeedScale: 1.2,
+  }),
+]);
+
+/** A copy of a difficulty with the current campaign stage applied. */
+export function difficultyForStage(difficulty, stage) {
+  const base = difficulty ?? DIFFICULTIES.normal;
+  const victor = stage?.victorSpeedScale ?? 1;
+  const power = stage?.victorPowerScale ?? 1;
+  const target = stage?.targetSpeedScale ?? 1;
+
+  return Object.freeze({
+    ...base,
+    victorSpeed: base.victorSpeed * victor,
+    victorSurgeSpeed: base.victorSurgeSpeed * victor,
+    victorPowerDuration: base.victorPowerDuration * power,
+    elizabethSpeed: base.elizabethSpeed * target,
+  });
+}
 
 export function isDifficulty(value) {
   return Object.prototype.hasOwnProperty.call(DIFFICULTIES, value);
