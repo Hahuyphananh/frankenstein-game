@@ -74,7 +74,7 @@
     />
     <link rel="stylesheet" href="css/base.css" />
     <link rel="stylesheet" href="css/menu.css" />
-    <script type="module" src="js/main.js"></script>
+    <script type="module" src="js/main.js?v=8"></script>
   </head>
   <body>
     <div class="app">
@@ -138,6 +138,31 @@
                 </div>
               </nav>
             </div>
+
+            <!--
+              Compatibility stubs: a browser that still runs the previous menu
+              script looks these ids up during boot. They are hidden, never
+              focusable, and the current script never reads them, so removing
+              one from the visible UI can no longer break a cached page.
+            -->
+            <div class="menu-legacy" hidden aria-hidden="true" inert>
+              <button id="btn-story" type="button" tabindex="-1"></button>
+              <button id="btn-modes" type="button" tabindex="-1"></button>
+              <button id="btn-mode-daily" type="button" tabindex="-1"></button>
+              <p id="menu-difficulty-note"></p>
+              <p id="mode-daily-title"></p>
+              <p id="mode-daily-meta"></p>
+              <p id="mode-daily-status"></p>
+              <p id="mode-daily-score"></p>
+              <p id="mode-daily-reward"></p>
+            </div>
+            <dialog id="story-dialog" hidden aria-hidden="true" inert>
+              <h2 id="story-title"></h2>
+              <p id="story-intro"></p>
+              <button id="btn-close-story" type="button" tabindex="-1"></button>
+              <button id="btn-close-story-2" type="button" tabindex="-1"></button>
+              <button id="btn-story-play" type="button" tabindex="-1"></button>
+            </dialog>
 
             <aside class="sponsor" id="sponsor-slot" aria-label="Soutien" hidden>
               <p class="sponsor__label" id="sponsor-label">Soutien</p>
