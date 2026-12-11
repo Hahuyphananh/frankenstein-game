@@ -213,7 +213,13 @@ test('Arctic rewards remain consistent with campaign rewards', () => {
 });
 
 test('the full campaign finale pays the campaign bonus and unlocks both final successes', () => {
-  assert.equal(CAMPAIGN_STAGES.length, 12);
+  assert.equal(
+    CAMPAIGN_STAGES.length,
+    CHAPTERS.reduce((total, chapter) => total + chapter.stages.length, 0),
+  );
+  // Chapter I is one hunt with three people; the other chapters keep three.
+  assert.equal(CHAPTERS[0].stages.length, 1);
+  assert.equal(CAMPAIGN_STAGES.length, 10);
   let rewards = normalizeRewards(null);
   for (const chapter of CHAPTERS) {
     rewards = applyChapterWin(rewards, {

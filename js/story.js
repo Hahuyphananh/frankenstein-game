@@ -45,7 +45,7 @@ const OPPOSITE = Object.freeze({
  * this window a turn tapped a few pixels late waits for the next junction,
  * which players read as the input being dropped.
  */
-const LATE_TURN_WINDOW = 0.4;
+const LATE_TURN_WINDOW = 0.5;
 
 function pick(list, rng) {
   if (!list.length) return null;
@@ -261,59 +261,133 @@ export class Elizabeth extends GridActor {
 }
 
 export class StoryLevel {
+  /**
+   * `characters` puts several protected people on the same map at once (the
+   * first chapter's three). `elizabeth`/`protectedCharacter` remain the
+   * single-person form used by the cemetery rescue.
+   */
   constructor({
     maze,
     elizabeth = null,
     protectedCharacter = pickProtectedCharacter(),
+    characters = null,
     rules = STORY_RULES,
     rng = Math.random,
   } = {}) {
     if (!maze) throw new Error('StoryLevel: maze is required.');
-    const spawn = elizabeth ?? walkableTiles(maze)[0];
-    if (!spawn || !isWalkableTile(maze, spawn.col, spawn.row)) {
-      throw new Error('StoryLevel: protected person must start on a walkable tile.');
-    }
 
-    const character =
-      typeof protectedCharacter === 'string'
-        ? PROTECTED_CHARACTERS[protectedCharacter]
-        : protectedCharacter;
-    if (!character) throw new Error('StoryLevel: unknown protected character.');
+    const roster =
+      Array.isArray(characters) && characters.length ? characters : [protectedCharacter];
+    const spawns = Array.isArray(elizabeth)
+      ? elizabeth
+      : [elizabeth ?? walkableTiles(maze)[0]];
 
     this.rules = rules;
-    this.protectedCharacter = character;
-    this.elizabeth = new Elizabeth({
-      maze,
-      spawn,
-      speed: rules.elizabethSpeed,
-      rng,
+    this.targets = roster.map((entry, index) => {
+      const character =
+        typeof entry === 'string' ? PROTECTED_CHARACTERS[entry] : entry;
+      if (!character) throw new Error('StoryLevel: unknown protected character.');
+      const spawn = spawns[index] ?? spawns[0];
+      if (!spawn || !isWalkableTile(maze, spawn.col, spawn.row)) {
+        throw new Error('StoryLevel: protected person must start on a walkable tile.');
+      }
+      return {
+        character,
+        reached: false,
+        actor: new Elizabeth({
+          maze,
+          spawn,
+          speed: rules.elizabethSpeed,
+          rng,
+        }),
+      };
     });
+
     this.resolved = false;
     this.outcome = null;
+    this.lastReached = null;
+  }
+
+  /** People still on the board, in the order they were placed. */
+  get activeTargets() {
+    return this.targets.filter((target) => !target.reached);
+  }
+
+  /** Every protected actor, reached or not. */
+  get actors() {
+    return this.targets.map((target) => target.actor);
+  }
+
+  /** Nearest person still to reach, for the direction line. */
+  nearestTarget(from) {
+    let best = null;
+    let bestDistance = Infinity;
+    for (const target of this.activeTargets) {
+      const distance = Math.hypot(target.actor.x - from.x, target.actor.y - from.y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = target;
+      }
+    }
+    return best;
+  }
+
+  /** True once every person on the map has been reached. */
+  get allReached() {
+    return this.targets.every((target) => target.reached);
   }
 
   get goal() {
-    return this.elizabeth;
+    return this.activeTargets[0]?.actor ?? null;
+  }
+
+  /** The person whose result copy should be reported for this ending. */
+  get protectedCharacter() {
+    return (
+      this.lastReached?.character ??
+      this.activeTargets[0]?.character ??
+      this.targets[this.targets.length - 1].character
+    );
   }
 
   get protectedName() {
     return this.protectedCharacter.name;
   }
 
+  get elizabeth() {
+    return this.activeTargets[0]?.actor ?? null;
+  }
+
   update(dt, context) {
-    if (!this.resolved) this.elizabeth.update(dt, context);
+    if (this.resolved) return;
+    for (const target of this.activeTargets) target.actor.update(dt, context);
+  }
+
+  /**
+   * Marks the first person within reach and returns them. The caller decides
+   * whether the hunt ends (everyone reached) or continues.
+   */
+  takeReached(creature) {
+    if (!creature || creature.invulnerable || this.resolved) return null;
+    for (const target of this.activeTargets) {
+      const dx = creature.x - target.actor.x;
+      const dy = creature.y - target.actor.y;
+      if (Math.hypot(dx, dy) > this.rules.reachDistance) continue;
+      target.reached = true;
+      this.lastReached = target;
+      return target;
+    }
+    return null;
   }
 
   /** Read-only proximity check; movement and collision remain separate. */
   creatureReachedElizabeth(creature) {
     if (!creature || creature.invulnerable || this.resolved) return false;
-    const dx = creature.x - this.elizabeth.x;
-    const dy = creature.y - this.elizabeth.y;
-    return Math.hypot(dx, dy) <= this.rules.reachDistance;
+    return this.takeReached(creature) !== null;
   }
 
   invalidatePathing() {
-    this.elizabeth.invalidatePathing();
+    for (const target of this.targets) target.actor.invalidatePathing();
   }
 
   /** First ending wins, so a level can never resolve twice. */
@@ -604,20 +678,39 @@ export class PlayerCreature extends StoryCreature {
     const direction = this.nextDirection ?? this.direction;
     if (!direction) return false;
 
-    // Do not snap sideways if the player queues a turn halfway between tiles.
-    if (
-      this.direction &&
-      this.offset > 1e-6 &&
-      direction.name !== this.direction.name
-    ) {
-      return false;
+    // The charge is always available, even between two tiles or on a new
+    // heading: snapping to the nearest tile centre first keeps the burst on
+    // the grid, so a sideways dash never tears diagonally through a corner.
+    if (this.offset > 1e-6 || (this.direction && direction.name !== this.direction.name)) {
+      this.snapToCentre();
     }
 
     this.dashDirection = direction;
-    if (!this.direction || this.offset <= 1e-6) this.direction = direction;
+    this.direction = direction;
     this.nextDirection = null;
     this.beginDash();
     return true;
+  }
+
+  /**
+   * Align an in-progress step to a tile centre. Moving forward is preferred
+   * when the next tile is open, so a dash never pulls the player backwards.
+   */
+  snapToCentre() {
+    if (this.offset <= 1e-6) {
+      this.offset = 0;
+      return;
+    }
+    if (
+      this.direction &&
+      this.offset >= 0.5 &&
+      canMove(this.maze, this.col, this.row, this.direction)
+    ) {
+      this.col += this.direction.x;
+      this.row += this.direction.y;
+    }
+    this.offset = 0;
+    this.moving = false;
   }
 
   requestDirection(nameOrDirection) {
@@ -679,11 +772,15 @@ export class PlayerCreature extends StoryCreature {
     this.dashFor = 0;
     this.speed = this.baseSpeed;
     this.dashDirection = null;
+    // A cancelled charge leaves the Creature on the grid, never straddling a
+    // wall it just failed to break.
+    this.offset = 0;
   }
 
   /**
-   * The dash keeps one heading and shatters consecutive walls in that line.
-   * After four walls it stops at the next one instead of breaking through.
+   * The dash keeps one heading and shatters consecutive walls in that line,
+   * including a wall in the very next tile. After the profile's limit it stops
+   * at the next wall instead of breaking through.
    */
   dashInLockedDirection() {
     const direction = this.dashDirection;

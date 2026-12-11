@@ -100,8 +100,8 @@
               <p class="premise">
                 Vous êtes la Créature. Fuyez Victor, traversez le village, le
                 cimetière, le laboratoire et l’Arctique, et atteignez ceux qu’il
-                aime avant qu’il ne vous rattrape. Arcade gothique, campagne,
-                survie sans fin et défi du jour.
+                aime avant qu’il ne vous rattrape. Deux modes : l’histoire, et
+                la chasse sans fin.
               </p>
             </header>
 
@@ -109,85 +109,31 @@
               <nav class="menu" aria-label="Menu principal">
                 <button class="btn btn--play" id="btn-play" type="button">
                   <span class="btn__stack">
-                    <span class="btn__label">Jouer maintenant</span>
-                    <span class="btn__meta">Gratuit · 4 chapitres · sans installation</span>
+                    <span class="btn__label">Mode histoire</span>
+                    <span class="btn__meta">Le mode normal · 4 chapitres</span>
                   </span>
                   <span class="btn__arrow" aria-hidden="true">→</span>
                 </button>
 
-                <div class="menu__row menu__row--three">
-                  <button class="btn btn--ghost" id="btn-story" type="button">
-                    Mode histoire
-                  </button>
-                  <button class="btn btn--ghost" id="btn-modes" type="button">
-                    Modes
-                  </button>
-                  <button class="btn btn--ghost" id="btn-howto" type="button">
-                    Comment jouer
-                  </button>
-                </div>
-
-                <fieldset class="field">
-                  <legend class="field__legend">Difficulté</legend>
-                  <div class="segmented">
-                    <label class="segmented__opt">
-                      <input
-                        class="segmented__input"
-                        type="radio"
-                        name="difficulty"
-                        value="easy"
-                      />
-                      <span class="segmented__face">Facile</span>
-                    </label>
-                    <label class="segmented__opt">
-                      <input
-                        class="segmented__input"
-                        type="radio"
-                        name="difficulty"
-                        value="normal"
-                        checked
-                      />
-                      <span class="segmented__face">Normal</span>
-                    </label>
-                    <label class="segmented__opt">
-                      <input
-                        class="segmented__input"
-                        type="radio"
-                        name="difficulty"
-                        value="hard"
-                      />
-                      <span class="segmented__face">Difficile</span>
-                    </label>
-                  </div>
-                  <p class="field__note" id="menu-difficulty-note">
-                    Victor voit à 7 cases, vous entend à 3,5 et garde votre trace 1,3 seconde.
-                  </p>
-                </fieldset>
+                <button class="btn btn--ghost" id="btn-endless" type="button">
+                  Chasse sans fin
+                </button>
 
                 <div class="menu__row menu__row--tools">
-                  <button
-                    class="btn btn--ghost btn--small sound-toggle"
-                    data-sound-toggle
-                    type="button"
-                    aria-pressed="true"
-                  >
-                    <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-                    <span data-sound-label>Son activé</span>
+                  <button class="btn btn--ghost btn--small" id="btn-howto" type="button">
+                    Comment jouer
+                  </button>
+                  <button class="btn btn--ghost btn--small" id="btn-leaderboard" type="button">
+                    Records
                   </button>
                   <button class="btn btn--ghost btn--small" id="btn-settings" type="button">
                     Réglages
                   </button>
-                </div>
-
-                <div class="menu__row menu__row--tools menu__row--three">
-                  <button class="btn btn--ghost btn--small" id="btn-leaderboard" type="button">
-                    Records
+                  <button class="btn btn--ghost btn--small" id="btn-cosmetics" type="button">
+                    Apparence
                   </button>
                   <button class="btn btn--ghost btn--small" id="btn-privacy" type="button">
                     Confidentialité
-                  </button>
-                  <button class="btn btn--ghost btn--small" id="btn-cosmetics" type="button">
-                    Apparence
                   </button>
                 </div>
               </nav>
@@ -226,54 +172,84 @@
               <p class="label">Modes de jeu</p>
               <h2 class="modes-title" id="modes-title">Choisir une nuit</h2>
               <p class="modes-intro">
-                La campagne, une chasse sans fin, ou le défi déterministe du jour.
-                Tous les records restent sur cet appareil.
+                Deux modes seulement : l’histoire et la chasse sans fin.
+                Choisissez la difficulté ici, puis lancez la nuit. Tous les
+                records restent sur cet appareil.
               </p>
             </header>
 
+            <fieldset class="field modes-difficulty">
+              <legend class="field__legend">Difficulté · les deux modes</legend>
+              <div class="segmented">
+                <label class="segmented__opt">
+                  <input
+                    class="segmented__input"
+                    type="radio"
+                    name="difficulty"
+                    value="easy"
+                  />
+                  <span class="segmented__face">Facile</span>
+                </label>
+                <label class="segmented__opt">
+                  <input
+                    class="segmented__input"
+                    type="radio"
+                    name="difficulty"
+                    value="normal"
+                    checked
+                  />
+                  <span class="segmented__face">Normal</span>
+                </label>
+                <label class="segmented__opt">
+                  <input
+                    class="segmented__input"
+                    type="radio"
+                    name="difficulty"
+                    value="hard"
+                  />
+                  <span class="segmented__face">Difficile</span>
+                </label>
+              </div>
+              <p class="field__note" id="mode-difficulty-note">
+                Victor voit à 7 cases, vous entend à 3,5 et garde votre trace 1,3 seconde.
+              </p>
+            </fieldset>
+
             <div class="modes-grid">
-              <article class="mode-card mode-card--campaign">
-                <p class="label">Campagne</p>
+              <article class="mode-card mode-card--campaign" id="mode-card-story">
+                <p class="label">Mode histoire · normal</p>
                 <h3 class="mode-card__title">La traque en quatre chapitres</h3>
                 <p class="mode-card__copy">
                   Le village, le cimetière, le laboratoire, puis la mer de glace.
-                  Trois étapes par chapitre, avec objectifs, patrouilles et records.
+                  Chaque nuit a ses objectifs, ses patrouilles et son temps.
                 </p>
                 <p class="mode-card__meta" id="mode-campaign-progress">
                   4 chapitres · progression locale
                 </p>
                 <button class="btn btn--primary mode-card__action" id="btn-mode-campaign" type="button">
-                  Jouer la campagne
+                  Jouer l’histoire
                 </button>
               </article>
 
-              <article class="mode-card mode-card--endless">
+              <article class="mode-card mode-card--endless" id="mode-card-endless">
                 <p class="label">Chasse sans fin</p>
                 <h3 class="mode-card__title">Tenir dans la nuit</h3>
                 <p class="mode-card__copy">
-                  Victor et ses patrouilles se resserrent toutes les quarante secondes.
-                  Survivez le plus longtemps possible : le temps et les rencontres font le score.
+                  Choisissez votre carte : la pression monte par paliers, et le
+                  temps comme les rencontres font le score.
                 </p>
+                <p class="mode-card__meta">Carte</p>
+                <div
+                  class="arena-list"
+                  id="mode-arena-list"
+                  role="group"
+                  aria-label="Carte de la chasse sans fin"
+                ></div>
+                <p class="mode-card__sub" id="mode-arena-note"></p>
                 <p class="mode-card__meta" id="mode-endless-best">Aucun record</p>
                 <p class="mode-card__sub" id="mode-endless-time">Survivez, puis recommencez</p>
                 <button class="btn btn--primary mode-card__action" id="btn-mode-endless" type="button">
                   Lancer la chasse
-                </button>
-              </article>
-
-              <article class="mode-card mode-card--daily">
-                <p class="label">Défi du jour</p>
-                <h3 class="mode-card__title" id="mode-daily-title">Le défi arrive</h3>
-                <p class="mode-card__meta" id="mode-daily-meta">Carte · difficulté · objectif</p>
-                <p class="mode-card__copy" id="mode-daily-score">
-                  Une carte, une difficulté et un objectif identiques pour toute la journée UTC.
-                </p>
-                <p class="mode-card__status" id="mode-daily-status" data-state="ready">
-                  Disponible aujourd’hui
-                </p>
-                <p class="mode-card__sub" id="mode-daily-reward">Première réussite · XP</p>
-                <button class="btn btn--primary mode-card__action" id="btn-mode-daily" type="button">
-                  Relever le défi
                 </button>
               </article>
             </div>
@@ -302,6 +278,7 @@
               <p class="hud__objective" id="stage-objective">
                 Vous êtes la Créature. Rejoignez la personne protégée sans être touché par Victor.
               </p>
+              <p class="hud__guide" id="stage-guide" hidden></p>
               <div
                 class="threat"
                 id="stage-threat"
@@ -604,205 +581,6 @@
       </div>
     </div>
 
-    <dialog
-      class="modal modal--story"
-      id="story-dialog"
-      aria-labelledby="story-title"
-      aria-describedby="story-intro"
-    >
-      <div class="modal__inner">
-        <header class="modal__head">
-          <p class="label">Mode histoire</p>
-          <h2 class="modal__title" id="story-title">Douze nuits de chasse</h2>
-          <button
-            class="modal__close"
-            id="btn-close-story"
-            type="button"
-            aria-label="Fermer le mode histoire"
-          >
-            &times;
-          </button>
-        </header>
-
-        <div class="modal__body">
-          <p class="story__intro" id="story-intro">
-            Victor vous traque à travers un village qui n’est pas le sien, puis
-            jusque dans le cimetière de sa famille, puis dans son propre
-            laboratoire, et enfin sur la mer de glace. La campagne enchaîne
-            quatre chapitres de trois chasses :
-            chaque chasse rend Victor un peu plus tenace, et les chapitres
-            remplacent la course par des reliques, des grilles, des leviers et
-            des passages secrets.
-          </p>
-          <h3 class="story__chapter">Chapitre I · Le Village</h3>
-          <ol class="story__steps">
-            <li class="story__step">
-              <span class="story__step-index">I</span>
-              <div>
-                <h3 class="story__step-title">L’approche</h3>
-                <p class="story__step-copy">
-                  Victor cherche encore. Une première course pour apprendre les
-                  ruelles et la portée de sa vue.
-                </p>
-              </div>
-            </li>
-            <li class="story__step">
-              <span class="story__step-index">II</span>
-              <div>
-                <h3 class="story__step-title">La ronde</h3>
-                <p class="story__step-copy">
-                  Il patrouille plus près des maisons. Coupez la ligne de mire
-                  avant qu’il ne verrouille votre position.
-                </p>
-              </div>
-            </li>
-            <li class="story__step">
-              <span class="story__step-index">III</span>
-              <div>
-                <h3 class="story__step-title">Le serment</h3>
-                <p class="story__step-copy">
-                  La dernière chasse. Victor change de pouvoir plus vite, et la
-                  personne protégée ne vous attend pas.
-                </p>
-              </div>
-            </li>
-          </ol>
-
-          <h3 class="story__chapter story__chapter--cemetery">
-            Chapitre II · Le Cimetière
-          </h3>
-          <ol class="story__steps story__steps--cemetery">
-            <li class="story__step">
-              <span class="story__step-index">IV</span>
-              <div>
-                <h3 class="story__step-title">Les grilles</h3>
-                <p class="story__step-copy">
-                  Plainpalais, sous la lune. Trouvez la clé de fer et franchissez
-                  la porte du caveau : les tombes ne protègent personne.
-                </p>
-              </div>
-            </li>
-            <li class="story__step">
-              <span class="story__step-index">V</span>
-              <div>
-                <h3 class="story__step-title">Les reliques</h3>
-                <p class="story__step-copy">
-                  Deux reliques scellent la grille. Les brumes consacrées
-                  ralentissent la Créature ; les galeries des cryptes la
-                  recrachent plus loin. Des sentinelles à lanterne patrouillent
-                  déjà, et leur cône de vision s’arrête net sur la pierre.
-                </p>
-              </div>
-            </li>
-            <li class="story__step">
-              <span class="story__step-index">VI</span>
-              <div>
-                <h3 class="story__step-title">Le caveau</h3>
-                <p class="story__step-copy">
-                  Trois reliques descellent le caveau de la famille. Elizabeth
-                  vous attend derrière la grille, et Victor sait que vous viendrez.
-                </p>
-              </div>
-            </li>
-          </ol>
-
-          <h3 class="story__chapter story__chapter--laboratory">
-            Chapitre III · Le Laboratoire
-          </h3>
-          <ol class="story__steps story__steps--laboratory">
-            <li class="story__step">
-              <span class="story__step-index">VII</span>
-              <div>
-                <h3 class="story__step-title">L’atelier</h3>
-                <p class="story__step-copy">
-                  Sous Ingolstadt, les machines tournent encore. Un fusible, un
-                  levier, et la première chambre s’ouvre. Les grilles du sol
-                  s’électrisent par vagues : attendez le creux.
-                </p>
-              </div>
-            </li>
-            <li class="story__step">
-              <span class="story__step-index">VIII</span>
-              <div>
-                <h3 class="story__step-title">Les expériences</h3>
-                <p class="story__step-copy">
-                  Deux fusibles, deux disjoncteurs. Les cuves s’allument en
-                  cadence et les créatures ratées entendent vos pas à travers
-                  les cloisons.
-                </p>
-              </div>
-            </li>
-            <li class="story__step">
-              <span class="story__step-index">IX</span>
-              <div>
-                <h3 class="story__step-title">L’abomination</h3>
-                <p class="story__step-copy">
-                  Trois noyaux, trois disjoncteurs. Quand le courant tombe, la
-                  cuve s’ouvre : gagnez la sortie avant que l’Abomination ne
-                  vous rejoigne.
-                </p>
-              </div>
-            </li>
-          </ol>
-
-          <h3 class="story__chapter story__chapter--arctic">
-            Chapitre IV · L’Arctique
-          </h3>
-          <ol class="story__steps story__steps--arctic">
-            <li class="story__step">
-              <span class="story__step-index">X</span>
-              <div>
-                <h3 class="story__step-title">Le grand froid</h3>
-                <p class="story__step-copy">
-                  La mer de glace commence là où finissent les routes. Deux
-                  cartes ouvrent la première barrière, et le vent se lève par
-                  vagues : une tempête coupe la vue de tous, mais elle prévient
-                  avant de frapper.
-                </p>
-              </div>
-            </li>
-            <li class="story__step">
-              <span class="story__step-index">XI</span>
-              <div>
-                <h3 class="story__step-title">La poursuite</h3>
-                <p class="story__step-copy">
-                  Trois cartes, deux barrières, et les patrouilles de Victor
-                  dans la neige. Les abris sont les seuls toits : sous leur
-                  toit, on ne vous voit ni ne vous entend. La glace garde votre
-                  élan une case de plus ; la glace fine, elle, cède si vous
-                  vous y attardez.
-                </p>
-              </div>
-            </li>
-            <li class="story__step">
-              <span class="story__step-index">XII</span>
-              <div>
-                <h3 class="story__step-title">La dernière course</h3>
-                <p class="story__step-copy">
-                  Quatre cartes et la dernière barrière. Quand elle tombe, la
-                  tempête se referme pour de bon : le navire est droit devant,
-                  et Victor n’a plus rien à perdre.
-                </p>
-              </div>
-            </li>
-          </ol>
-          <p class="story__note">
-            Un chapitre se joue d’un trait : ses trois chasses forment un seul
-            temps, enregistré dans les records. Perdre une chasse renvoie
-            Victor au commencement de la campagne.
-          </p>
-        </div>
-
-        <footer class="modal__foot">
-          <button class="btn btn--primary" id="btn-story-play" type="button">
-            Commencer
-          </button>
-          <button class="btn btn--ghost" id="btn-close-story-2" type="button">
-            Fermer
-          </button>
-        </footer>
-      </div>
-    </dialog>
 
     <dialog
       class="modal modal--howto"
@@ -844,19 +622,21 @@
               <div>
                 <h3 class="howto__title">La Ruée</h3>
                 <p class="howto__copy">
-                  Une charge droite très rapide qui traverse jusqu’à quatre
-                  murs. Recharge : 5 secondes. Touchez un mur pour ouvrir une
-                  nouvelle rue.
+                  Une charge courte et rapide qui brise jusqu’à trois murs,
+                  même celui qui vous touche. Recharge : 5 secondes. Elle part
+                  toujours dans la direction que vous venez de choisir.
                 </p>
               </div>
             </li>
             <li class="howto__item">
               <span class="howto__key howto__key--goal" aria-hidden="true">◈</span>
               <div>
-                <h3 class="howto__title">Rejoindre la personne protégée</h3>
+                <h3 class="howto__title">Rejoindre les protégés</h3>
                 <p class="howto__copy">
-                  Elle brille dans les ruelles et fuit quand vous approchez.
-                  La toucher termine la chasse.
+                  Au village, William, Henri et Elizabeth sont sur la même
+                  carte : touchez les trois. Ailleurs, une seule personne
+                  vous attend derrière la grille. La ligne sous l’objectif
+                  indique toujours la direction et la distance.
                 </p>
               </div>
             </li>
@@ -1041,13 +821,17 @@
             Records enregistrés sur cet appareil.
           </p>
           <p class="leaderboard__intro" id="leaderboard-intro">
-            Les courses gagnées les plus rapides, par difficulté. Les temps sont enregistrés
-            sur cet appareil.
+            Le temps du run d’histoire, puis les nuits les plus rapides, par
+            difficulté. Les temps sont enregistrés sur cet appareil.
           </p>
           <div class="leaderboard__groups" id="leaderboard-groups"></div>
+          <p class="leaderboard__status" id="leaderboard-status" role="status"></p>
         </div>
 
         <footer class="modal__foot">
+          <button class="btn btn--ghost" id="btn-reset-records" type="button">
+            Effacer les records
+          </button>
           <button class="btn btn--primary" id="btn-close-leaderboard-2" type="button">
             Fermer
           </button>

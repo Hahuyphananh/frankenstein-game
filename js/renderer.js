@@ -609,12 +609,12 @@ export class StageRenderer {
     const laboratory = this.theme === 'laboratory';
     const arctic = this.theme === 'arctic';
     const stones = arctic
-      ? ['#8ea3aa', '#a5b8bd', '#b8c9cd', '#c9d8da', '#788e96']
+      ? ['#a7bcc2', '#bccfd3', '#ccdcdd', '#ddebeb', '#8fa6ad']
       : laboratory
-        ? ['#1c2a28', '#233432', '#2a3c39', '#334745', '#172320']
+        ? ['#2b413d', '#354d47', '#405a53', '#4b6860', '#22322f']
         : cemetery
-          ? ['#232b2a', '#2b3331', '#333b37', '#3a423c', '#1a2020']
-          : ['#2a383c', '#334347', '#3b4d50', '#46585b', '#202d30'];
+          ? ['#39443d', '#454f46', '#505b4f', '#5b6555', '#2e3731']
+          : ['#3c5157', '#475d63', '#526d72', '#5f7c81', '#314247'];
     const divisions = cell >= 30 ? 3 : 2;
     const step = cell / divisions;
 
@@ -624,12 +624,12 @@ export class StageRenderer {
         const x = c * cell;
         const y = r * cell;
         ctx.fillStyle = arctic
-          ? '#3b5058'
+          ? '#4a6169'
           : laboratory
-            ? '#0a1210'
+            ? '#0e1a17'
             : cemetery
-              ? '#0c1213'
-              : '#111b1e';
+              ? '#111b18'
+              : '#16262b';
         ctx.fillRect(x, y, cell, cell);
 
         for (let sy = 0; sy < divisions; sy += 1) {
@@ -1021,8 +1021,8 @@ export class StageRenderer {
       const point = this.camera.toScreen(tile.col + 0.5, tile.row + 0.5);
       const radius = cell * 0.66;
       const glow = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius);
-      glow.addColorStop(0, `rgba(150, 196, 138, ${0.18 + pulse * 0.1})`);
-      glow.addColorStop(1, 'rgba(150, 196, 138, 0)');
+      glow.addColorStop(0, `rgba(164, 214, 150, ${0.3 + pulse * 0.14})`);
+      glow.addColorStop(1, 'rgba(164, 214, 150, 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
       ctx.arc(point.x, point.y, radius, 0, TAU);
@@ -1062,15 +1062,25 @@ export class StageRenderer {
       const y = point.y - cell * 0.12 + bob;
       const size = cell * 0.2;
 
-      const glow = ctx.createRadialGradient(point.x, y, 0, point.x, y, size * 2.6);
-      glow.addColorStop(0, `rgba(244, 200, 116, ${0.4 + pulse * 0.2})`);
-      glow.addColorStop(1, 'rgba(244, 200, 116, 0)');
+      const glow = ctx.createRadialGradient(point.x, y, 0, point.x, y, size * 2.9);
+      glow.addColorStop(0, `rgba(255, 214, 126, ${0.55 + pulse * 0.25})`);
+      glow.addColorStop(1, 'rgba(255, 214, 126, 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(point.x, y, size * 2.6, 0, TAU);
+      ctx.arc(point.x, y, size * 2.9, 0, TAU);
       ctx.fill();
 
-      ctx.fillStyle = '#f6d899';
+      // A dark rim keeps the relic readable on the brighter floor.
+      ctx.beginPath();
+      ctx.moveTo(point.x, y - size * 1.2);
+      ctx.lineTo(point.x + size * 0.92, y);
+      ctx.lineTo(point.x, y + size * 1.2);
+      ctx.lineTo(point.x - size * 0.92, y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(5, 9, 11, 0.85)';
+      ctx.fill();
+
+      ctx.fillStyle = '#ffe6a8';
       ctx.beginPath();
       ctx.moveTo(point.x, y - size);
       ctx.lineTo(point.x + size * 0.72, y);
@@ -1078,8 +1088,8 @@ export class StageRenderer {
       ctx.lineTo(point.x - size * 0.72, y);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 244, 208, 0.8)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255, 250, 226, 0.95)';
+      ctx.lineWidth = Math.max(1, cell * 0.04);
       ctx.stroke();
     }
 
@@ -1891,7 +1901,7 @@ export class StageRenderer {
       this.drawArcs();
     }
 
-    if (stage && !this.storySealed && this.story?.elizabeth) {
+    if (stage && !this.storySealed && (this.story?.activeTargets?.length || this.story?.elizabeth)) {
       this.drawProtectedPersonSprite();
     }
     if (stage) this.drawGuardSprites();
@@ -2123,10 +2133,23 @@ export class StageRenderer {
     ctx.restore();
   }
 
+  /** Chapter I draws all three people at once; later chapters draw one. */
   drawProtectedPersonSprite() {
-    const { ctx, story } = this;
-    const person = story.elizabeth;
-    const character = story.protectedCharacter ?? { tag: 'PROTÉGÉ', sprite: 'elizabeth' };
+    const { story } = this;
+    const targets = story?.activeTargets?.length
+      ? story.activeTargets
+      : story?.elizabeth
+        ? [{ character: story.protectedCharacter, actor: story.elizabeth }]
+        : [];
+    for (const target of targets) {
+      this.drawOneProtectedPerson(target.actor, target.character);
+    }
+  }
+
+  drawOneProtectedPerson(person, protectedCharacter) {
+    const { ctx } = this;
+    const character =
+      protectedCharacter ?? { tag: 'PROTÉGÉ', sprite: 'elizabeth' };
     const point = this.camera.toScreen(person.x, person.y);
     const cell = this.camera.cell;
     const direction = person.direction?.name ?? this.elizabethFacing;

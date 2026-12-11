@@ -16,9 +16,13 @@ export const REWARDS_COOKIE = 'frankenstein_rewards_v1';
 export const MODE_COOKIE = 'frankenstein_modes_v1';
 // Equipped cosmetic slots and optional rewarded-ad unlocks.
 export const COSMETICS_COOKIE = 'frankenstein_cosmetics_v1';
-// v2: records now time a three-stage campaign, so single-stage times from v1
-// are no longer comparable and start a fresh board.
-export const LEADERBOARD_COOKIE_PREFIX = 'frankenstein_leaderboard_v2_';
+// v3: the story run is timed as one run and chapter I became a single hunt, so
+// every older board is no longer comparable and starts empty.
+export const LEADERBOARD_COOKIE_PREFIX = 'frankenstein_leaderboard_v3_';
+
+/** The records board that holds the whole story run, not one chapter. */
+export const RUN_BOARD_ID = 'run';
+export const RUN_BOARD_LABEL = 'Run complet';
 
 /** Closing beat: freeze, impact, cut to black, then the result card. */
 export const FINISH_TIMING = Object.freeze({
@@ -53,14 +57,18 @@ export const CREATURE_RULES = Object.freeze({
   hitDistance: 0.7,
 });
 
-/** The player-controlled Creature: a long straight dash through up to four walls. */
+/**
+ * The player-controlled Creature: a short straight burst that shatters the
+ * walls on its line (up to four). It is deliberately shorter than a full
+ * street so it reads as an escape, not a teleport.
+ */
 export const PLAYER_CREATURE_PROFILE = Object.freeze({
   strategy: 'evade',
   dashCooldown: 5,
-  dashDuration: 1.1,
-  dashMultiplier: 2.8,
+  dashDuration: 0.75,
+  dashMultiplier: 2.5,
   destroyWalls: true,
-  dashMaxWalls: 4,
+  dashMaxWalls: 3,
 });
 
 /** Victor always has a power active; duration is the default phase length. */
@@ -185,37 +193,19 @@ export const CHAPTERS = Object.freeze([
     number: 'I',
     label: 'Le Village',
     title: 'Chapitre I · Le Village',
-    intro: 'La première nuit. Victor fouille les ruelles à votre recherche.',
+    intro:
+      'La première nuit. William, Henri et Elizabeth sont dans les mêmes ruelles, et Victor vous cherche.',
+    // One hunt, three people: all three protected characters share the map and
+    // the hunt ends only when the Creature has reached every one of them.
     stages: withChapter('village', [
       {
-        id: 'approach',
-        label: 'Approche',
-        title: 'L’approche',
-        characterId: 'william',
-        victorSpeedScale: 0.9,
-        victorPowerScale: 1.15,
-        targetSpeedScale: 1,
-      },
-      {
-        id: 'round',
-        label: 'Ronde',
-        title: 'La ronde',
-        characterId: 'henry',
-        victorSpeedScale: 1,
+        id: 'village',
+        label: 'Le Village',
+        title: 'La nuit du village',
+        characterIds: Object.freeze(['william', 'henry', 'elizabeth']),
+        victorSpeedScale: 0.96,
         victorPowerScale: 1,
-        targetSpeedScale: 1.1,
-      },
-      {
-        id: 'oath',
-        label: 'Serment',
-        title: 'Le serment',
-        characterId: 'elizabeth',
-        victorSpeedScale: 1.05,
-        victorPowerScale: 0.85,
-        victorSightScale: 0.85,
-        victorHearingScale: 0.85,
-        victorMemoryScale: 0.85,
-        targetSpeedScale: 1.15,
+        targetSpeedScale: 1,
       },
     ]),
   }),

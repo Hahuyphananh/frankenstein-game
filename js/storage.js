@@ -16,6 +16,7 @@ import {
   PLAYER_NAME_COOKIE,
   PROGRESS_COOKIE,
   REWARDS_COOKIE,
+  RUN_BOARD_ID,
   SETTINGS_COOKIE,
   TUTORIAL_COOKIE,
   isDifficulty,
@@ -170,12 +171,13 @@ function compareRuns(a, b) {
   return a.timeMs - b.timeMs || a.at.localeCompare(b.at);
 }
 
-/** Board order: every difficulty, then each chapter in campaign order. */
+/** Board order: every difficulty, then each chapter, then the whole run. */
 const CHAPTER_BOARD_ORDER = Object.freeze([
   'village',
   'cemetery',
   'laboratory',
   'arctic',
+  RUN_BOARD_ID,
 ]);
 
 const boardKey = (difficulty, chapterId) => `${difficulty}:${chapterId}`;
@@ -249,19 +251,9 @@ export function loadLeaderboard() {
     }
   }
 
-  if (foundCookie) return normalizeLeaderboard(entries);
-
-  const legacy = readLegacyStorage(LEGACY_LEADERBOARD_KEY);
-  if (!legacy) return [];
-
-  try {
-    const migrated = normalizeLeaderboard(JSON.parse(legacy));
-    saveLeaderboard(migrated);
-    return migrated;
-  } catch (error) {
-    console.warn('[FRANKENSTEIN] Legacy leaderboard could not be migrated.', error);
-    return [];
-  }
+  // Old boards are deliberately not migrated: the story run is timed as one
+  // run now, so every earlier time is incomparable and the table starts empty.
+  return normalizeLeaderboard(entries);
 }
 
 export function saveLeaderboard(runs) {
@@ -278,6 +270,31 @@ export function recordLeaderboardRun(run) {
   const result = insertLeaderboardRun(loadLeaderboard(), run);
   if (result.entry) saveLeaderboard(result.runs);
   return result;
+}
+
+/** "Effacer les records": every local time and mode best starts over. */
+export function clearLeaderboard() {
+  saveLeaderboard([]);
+  try {
+    // Expire the retired board versions too, so "purge" really removes them.
+    for (const difficulty of DIFFICULTY_ORDER) {
+      document.cookie = `frankenstein_leaderboard_v2_${difficulty}=; Max-Age=0; Path=/; SameSite=Lax`;
+    }
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(LEGACY_LEADERBOARD_KEY);
+    }
+  } catch {
+    // A blocked localStorage is not a reason to fail the reset.
+  }
+  return loadLeaderboard();
+}
+
+/** Wipe the Endless bests, keeping the rest of the save untouched. */
+export function clearModeRecords() {
+  const mode = loadModeState();
+  mode.endless = { bestScore: 0, bestTimeMs: 0, runs: 0, lastScore: 0 };
+  saveModeState(mode);
+  return mode;
 }
 
 /** Fastest stored time for one difficulty and chapter, for the HUD race. */

@@ -814,68 +814,124 @@ export function objectiveStatus(stage, objective) {
     return stage?.objective?.copy ?? 'Rejoignez la personne protégée.';
   }
 
-  const base = stage?.objective?.copy ?? '';
+  const config = stage?.objective ?? {};
+  const relicLabel = config.relicPlural ?? 'reliques';
 
-  if (objective.kind === 'rescue') {
+  if (objective.kind === 'rescue' || objective.kind === 'crypt') {
     if (!objective.complete) {
-      return `${base} Reliques : ${objective.collected}/${objective.totalRelics}.`;
+      return `Étape 1 · ${relicLabel} : ${objective.collected}/${objective.totalRelics}. Ensuite, la porte du caveau.`;
     }
-    return 'Le caveau est ouvert — rejoignez Elizabeth avant que Victor ne vous rattrape.';
+    if (objective.hasDoors && !objective.doorsOpen) {
+      return 'Étape 2 · Franchissez la porte du caveau : elle vient de s’ouvrir.';
+    }
+    if (objective.kind === 'rescue') {
+      return 'Étape 3 · Rejoignez Elizabeth derrière la grille avant que Victor ne vous rattrape.';
+    }
+    return 'Étape 2 · La porte est ouverte : franchissez le caveau pour sortir.';
   }
 
   if (objective.kind === 'laboratory') {
-    const config = stage?.objective ?? {};
-    const relicLabel = config.relicPlural ?? 'fusibles';
     const switchLabel = config.switchPlural ?? 'leviers';
-    const parts = [];
-    if (objective.totalRelics) {
-      parts.push(`${relicLabel} : ${objective.collected}/${objective.totalRelics}`);
-    }
-    if (objective.totalSwitches) {
-      parts.push(
-        `${switchLabel} : ${objective.switchesPressed}/${objective.totalSwitches}`,
-      );
-    }
-
     if (objective.readyToOpen) {
-      return 'La chambre est ouverte — gagnez la sortie avant que Victor ne vous rattrape.';
+      return 'Étape 2 · La chambre est ouverte — gagnez la sortie avant que Victor ne vous rattrape.';
     }
-    if (objective.complete) {
-      return `${parts.join(' · ')}. Tous les fusibles sont posés : coupez le courant.`;
-    }
-    if (objective.switchReady && objective.totalSwitches > 0) {
-      return `${parts.join(' · ')}. Le courant est coupé : rassemblez les fusibles.`;
-    }
-    return `${parts.join(' · ')}.`.trim();
+    return `Étape 1 · ${relicLabel} ${objective.collected}/${objective.totalRelics} · ${switchLabel} ${objective.switchesPressed}/${objective.totalSwitches}.`;
   }
 
   if (objective.kind === 'arctic') {
-    const config = stage?.objective ?? {};
-    const relicLabel = config.relicPlural ?? 'cartes';
-    const parts = [];
-    if (objective.totalRelics) {
-      parts.push(`${relicLabel} : ${objective.collected}/${objective.totalRelics}`);
-    }
+    const parts = [`Étape 1 · ${relicLabel} ${objective.collected}/${objective.totalRelics}`];
     if (objective.stormActive()) {
       parts.push('tempête en cours');
     } else if (objective.stormWarning()) {
       parts.push(`tempête dans ${Math.max(1, Math.ceil(objective.stormRemaining()))} s`);
     }
-
     if (objective.readyToOpen) {
-      return 'La barrière cède — courez vers le navire avant que Victor ne vous rejoigne.';
+      return 'Étape 2 · La barrière cède — courez vers le navire avant que Victor ne vous rejoigne.';
     }
-    if (objective.complete) {
-      return `${parts.join(' · ')}. Toutes les cartes sont posées : forcez la barrière.`;
-    }
-    return `${parts.join(' · ')}.`.trim();
+    return `${parts.join(' · ')}.`;
   }
 
   if (!objective.complete) {
-    return `${base} Reliques : ${objective.collected}/${objective.totalRelics}.`;
+    return `Étape 1 · ${relicLabel} : ${objective.collected}/${objective.totalRelics}.`;
   }
 
   return objective.hasDoors
-    ? 'Le caveau est ouvert — franchissez la porte avant que Victor ne vous rattrape.'
-    : base;
+    ? 'Étape 2 · Franchissez la porte avant que Victor ne vous rattrape.'
+    : config.copy ?? '';
+}
+
+/** The player-facing name of the thing to walk to next. */
+const GUIDE_NOUNS = Object.freeze({
+  crypt: 'Relique',
+  rescue: 'Relique',
+  laboratory: 'Fusible',
+  arctic: 'Carte',
+});
+
+/**
+ * The next concrete thing to walk to: a relic, a lever, then the exit door.
+ * This is what makes the cemetery and the Arctic readable: the HUD and the
+ * direction line always name one tile, not a vague goal.
+ */
+export function guideTarget(objective, from) {
+  if (!objective || !from) return null;
+  const candidates = [];
+
+  for (const relic of objective.outstanding ?? []) {
+    candidates.push({ tile: relic, label: GUIDE_NOUNS[objective.kind] ?? 'Relique' });
+  }
+
+  if (objective.kind === 'laboratory') {
+    for (const lever of objective.switches ?? []) {
+      if (!lever.pressed) candidates.push({ tile: lever, label: 'Levier' });
+    }
+  }
+
+  // The exit only becomes the target once it can actually be used.
+  if (
+    objective.hasDoors &&
+    (objective.readyToOpen || (objective.complete && objective.switchReady))
+  ) {
+    const doorLabel =
+      objective.kind === 'arctic'
+        ? 'Barrière de glace'
+        : objective.kind === 'laboratory'
+          ? 'Sortie'
+          : 'Porte de sortie du caveau';
+    for (const door of objective.doorTiles ?? []) {
+      candidates.push({ tile: door, label: doorLabel });
+    }
+  }
+
+  if (!candidates.length) return null;
+
+  let best = null;
+  let bestDistance = Infinity;
+  for (const candidate of candidates) {
+    const distance = Math.max(
+      Math.abs(candidate.tile.col - from.col),
+      Math.abs(candidate.tile.row - from.row),
+    );
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = candidate;
+    }
+  }
+
+  return best ? { ...best, distance: bestDistance } : null;
+}
+
+/** Plain-language direction and distance between two tiles. */
+export function bearingLabel(from, to) {
+  if (!from || !to) return '';
+  const dx = to.col - from.col;
+  const dy = to.row - from.row;
+  const distance = Math.max(Math.abs(dx), Math.abs(dy));
+  const parts = [];
+  if (dy < 0) parts.push('au nord');
+  else if (dy > 0) parts.push('au sud');
+  if (dx > 0) parts.push('à l’est');
+  else if (dx < 0) parts.push('à l’ouest');
+  const where = parts.join(' ') || 'sur place';
+  return `${where}, à ${distance} case${distance > 1 ? 's' : ''}`;
 }

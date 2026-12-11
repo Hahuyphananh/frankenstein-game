@@ -1,4 +1,4 @@
-import { DIFFICULTIES, DIFFICULTY_ORDER } from './config.js';
+import { DIFFICULTIES, DIFFICULTY_ORDER, RUN_BOARD_ID, RUN_BOARD_LABEL } from './config.js';
 import { formatRunTime } from './timer.js';
 
 /**
@@ -21,7 +21,7 @@ export class MenuView {
       stage: byId('screen-stage'),
     };
     this.playButton = byId('btn-play');
-    this.modesButton = byId('btn-modes');
+    this.endlessButton = byId('btn-endless');
     this.difficultyChip = byId('stage-difficulty');
     this.stageProgress = byId('stage-progress');
     this.stageRelics = byId('stage-relics');
@@ -34,6 +34,8 @@ export class MenuView {
     this.hudLabel = byId('hud-mode-label');
     this.hudTitle = byId('stage-title');
     this.hudObjective = byId('stage-objective');
+    this.hudGuide = byId('stage-guide');
+    this.guideKey = null;
     this.stageMoveHint = byId('stage-move-hint');
     this.soundButtons = [...document.querySelectorAll('[data-sound-toggle]')];
     this.soundLabels = [...document.querySelectorAll('[data-sound-label]')];
@@ -59,12 +61,12 @@ export class MenuView {
     this.modeCampaignProgress = byId('mode-campaign-progress');
     this.modeEndlessBest = byId('mode-endless-best');
     this.modeEndlessTime = byId('mode-endless-time');
-    this.modeDailyTitle = byId('mode-daily-title');
-    this.modeDailyMeta = byId('mode-daily-meta');
-    this.modeDailyStatus = byId('mode-daily-status');
-    this.modeDailyScore = byId('mode-daily-score');
-    this.modeDailyReward = byId('mode-daily-reward');
     this.modeLocalNote = byId('mode-local-note');
+    this.modeArenaList = byId('mode-arena-list');
+    this.modeArenaNote = byId('mode-arena-note');
+    this.modeStoryCard = byId('mode-card-story');
+    this.modeEndlessCard = byId('mode-card-endless');
+    this.leaderboardStatus = byId('leaderboard-status');
     this.pauseOverlay = byId('stage-pause');
     this.pauseCopy = byId('pause-copy');
     this.resumeButton = byId('btn-resume');
@@ -92,8 +94,7 @@ export class MenuView {
     this.tutorialSkip = byId('btn-tutorial-skip');
     this.dashButtons = [...document.querySelectorAll('[data-touch-dash]')];
     this.touchDashState = document.getElementById('touch-dash-state');
-    this.difficultyNote = byId('menu-difficulty-note');
-    this.storyDialog = byId('story-dialog');
+    this.difficultyNote = byId('mode-difficulty-note');
     this.howtoDialog = byId('howto-dialog');
     this.settingsDialog = byId('settings-dialog');
     this.settingsStatus = byId('settings-status');
@@ -145,11 +146,16 @@ export class MenuView {
     this.playButton.addEventListener('click', () => handlers.onPlay?.());
     this.playAgainButton.addEventListener('click', () => handlers.onPlayAgain?.());
     this.shareButton.addEventListener('click', () => handlers.onShareResult?.());
-    this.modesButton.addEventListener('click', () => handlers.onModes?.());
+    this.endlessButton.addEventListener('click', () => handlers.onModesEndless?.());
     byId('btn-mode-campaign').addEventListener('click', () => handlers.onModeCampaign?.());
     byId('btn-mode-endless').addEventListener('click', () => handlers.onModeEndless?.());
-    byId('btn-mode-daily').addEventListener('click', () => handlers.onModeDaily?.());
     byId('btn-modes-back').addEventListener('click', () => handlers.onModesBack?.());
+    byId('btn-reset-records').addEventListener('click', () => handlers.onResetRecords?.());
+    this.modeArenaList.addEventListener('click', (event) => {
+      const button = event.target.closest?.('[data-arena]');
+      if (!button) return;
+      handlers.onArena?.(button.dataset.arena);
+    });
     byId('btn-result-menu').addEventListener('click', () => handlers.onBack?.());
     this.resumeButton.addEventListener('click', () => handlers.onResume?.());
     byId('btn-pause-restart').addEventListener('click', () => handlers.onRestart?.());
@@ -193,19 +199,12 @@ export class MenuView {
       });
     });
 
-    byId('btn-story').addEventListener('click', () => this.showStory());
     byId('btn-howto').addEventListener('click', () => this.showHowTo());
     byId('btn-settings').addEventListener('click', () => this.showSettings());
-    byId('btn-close-story').addEventListener('click', () => this.storyDialog.close());
-    byId('btn-close-story-2').addEventListener('click', () => this.storyDialog.close());
     byId('btn-close-howto').addEventListener('click', () => this.howtoDialog.close());
     byId('btn-close-howto-2').addEventListener('click', () => this.howtoDialog.close());
     byId('btn-close-settings').addEventListener('click', () => this.settingsDialog.close());
     byId('btn-close-settings-2').addEventListener('click', () => this.settingsDialog.close());
-    byId('btn-story-play').addEventListener('click', () => {
-      this.storyDialog.close();
-      handlers.onPlay?.();
-    });
     byId('btn-replay-tutorial').addEventListener('click', () => {
       handlers.onReplayTutorial?.();
       this.howtoDialog.close();
@@ -218,7 +217,7 @@ export class MenuView {
       this.settingsDialog.close();
       handlers.onPrivacy?.();
     });
-    for (const dialog of [this.storyDialog, this.howtoDialog, this.settingsDialog]) {
+    for (const dialog of [this.howtoDialog, this.settingsDialog]) {
       dialog.addEventListener('click', (event) => {
         if (event.target === dialog) dialog.close();
       });
@@ -260,8 +259,11 @@ export class MenuView {
     window.requestAnimationFrame(() => this.nameInput.focus({ preventScroll: true }));
   }
 
-  showStory() {
-    if (!this.storyDialog.open) this.storyDialog.showModal();
+  /** Both modes share the screen; the clicked one is brought forward. */
+  setModeFocus(focus = 'campaign') {
+    const story = focus !== 'endless';
+    this.modeStoryCard?.classList.toggle('is-focus', story);
+    this.modeEndlessCard?.classList.toggle('is-focus', !story);
   }
 
   showHowTo() {
@@ -528,12 +530,19 @@ export class MenuView {
     this.hudLabel.textContent = total > 1
       ? `Frankenstein · ${chapter?.label ?? 'nuit'} · Étape ${index}/${total}`
       : 'Frankenstein · nuit';
-    this.hudTitle.textContent = objective ? objectiveTitle : `Atteindre ${protectedName}`;
+    const names = campaign?.characterNames ?? [];
+    this.hudTitle.textContent = objective
+      ? objectiveTitle
+      : names.length > 1
+        ? stageTitle || 'Les trois du village'
+        : `Atteindre ${protectedName}`;
     this.hudObjective.textContent = objective
       ? campaign?.objectiveCopy ?? objective.copy
-      : total > 1
-        ? `Étape ${index} sur ${total}${stageTitle ? ` · ${stageTitle}` : ''}. Vous êtes la Créature : rejoignez ${protectedName} sans être touché par Victor, qui change de pouvoir toutes les ${fr(phase)} secondes environ.`
-        : `Vous êtes la Créature. Rejoignez ${protectedName} sans être touché par Victor, qui change de pouvoir toutes les ${fr(phase)} secondes environ, sans pause.`;
+      : names.length > 1
+        ? campaign?.storySteps ?? `Rejoignez ${names.join(', ')} sans être touché par Victor.`
+        : total > 1
+          ? `Étape ${index} sur ${total}${stageTitle ? ` · ${stageTitle}` : ''}. Vous êtes la Créature : rejoignez ${protectedName} sans être touché par Victor, qui change de pouvoir toutes les ${fr(phase)} secondes environ.`
+          : `Vous êtes la Créature. Rejoignez ${protectedName} sans être touché par Victor, qui change de pouvoir toutes les ${fr(phase)} secondes environ, sans pause.`;
     this.stageProgress.textContent = chapter
       ? `Chapitre ${chapter.number} · ${index}/${total}`
       : `Étape ${index}/${total}`;
@@ -549,17 +558,15 @@ export class MenuView {
   }
 
   /** A mode run has its own HUD: no chapter chip, a live score instead. */
-  setModeStage({ mode = 'endless', label = '', title = '', objective = '' } = {}) {
+  setModeStage({ label = '', title = '', objective = '' } = {}) {
     this.hudLabel.textContent = label;
     this.hudTitle.textContent = title;
     this.hudObjective.textContent = objective;
     this.stageProgress.hidden = false;
-    this.stageProgress.textContent = mode === 'daily' ? 'Défi local' : 'Score 0';
+    this.stageProgress.textContent = 'Score 0';
     this.stageRelics.hidden = true;
-    this.pauseCopy.textContent =
-      mode === 'daily'
-        ? 'Le défi est en pause. Le temps du jour, lui, ne s’arrête pas.'
-        : 'La chasse est en pause. Victor attend, mais il n’oublie pas.';
+    this.setGuide('');
+    this.pauseCopy.textContent = 'La chasse est en pause. Victor attend, mais il n’oublie pas.';
     this.stageMoveHint.innerHTML =
       '<span class="stage-bar__keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>ou les flèches pour déplacer la Créature</span><span class="stage-bar__keys"><kbd>Espace</kbd></span><span>ruée</span>';
     this.powerElement.hidden = false;
@@ -568,17 +575,13 @@ export class MenuView {
   }
 
   /** Live score/best in the campaign-progress slot during a mode run. */
-  setModeHud({ mode = 'endless', score = 0, bestScore = 0, detail = '' } = {}) {
-    if (mode === 'daily') {
-      this.stageProgress.textContent = detail || 'Défi local';
-    } else {
-      this.stageProgress.textContent = `Score ${score} · Record ${bestScore}`;
-    }
+  setModeHud({ score = 0, bestScore = 0 } = {}) {
+    this.stageProgress.textContent = `Score ${score} · Record ${bestScore}`;
     this.stageProgress.hidden = false;
   }
 
-  /** Cards on the mode-selection screen. All records are local. */
-  renderModes({ endless = null, daily = null, campaign = null, nextResetLabel = '' } = {}) {
+  /** Cards on the mode screen: the story and one endless hunt per map. */
+  renderModes({ endless = null, campaign = null, arenas = null, arenaId = '', difficulty = 'normal' } = {}) {
     if (campaign) {
       this.modeCampaignProgress.textContent = campaign.completedChapters
         ? `${campaign.completedChapters} / ${campaign.totalChapters} chapitres terminés`
@@ -592,23 +595,38 @@ export class MenuView {
         ? `Meilleure survie ${formatRunTime(endless.bestTimeMs)}`
         : 'Survivez, puis recommencez';
     }
-    if (daily) {
-      this.modeDailyTitle.textContent = daily.title;
-      this.modeDailyMeta.textContent = `${daily.arenaLabel} · ${daily.difficultyLabel} · ${daily.typeLabel}`;
-      this.modeDailyStatus.textContent = daily.completed
-        ? 'Terminé aujourd’hui'
-        : 'Disponible aujourd’hui';
-      this.modeDailyStatus.dataset.state = daily.completed ? 'done' : 'ready';
-      this.modeDailyScore.textContent = daily.completed
-        ? `Votre score ${daily.score.toLocaleString('fr-FR')}`
-        : daily.goal;
-      this.modeDailyReward.textContent = daily.completed
-        ? `Récompense déjà obtenue · ${daily.rewardXp} XP`
-        : `Première réussite · ${daily.rewardXp} XP`;
+    if (Array.isArray(arenas)) {
+      this.modeArenaList.replaceChildren();
+      for (const arena of arenas) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'arena'; 
+        button.dataset.arena = arena.id;
+        button.setAttribute('aria-pressed', String(arena.id === arenaId));
+        button.classList.toggle('is-active', arena.id === arenaId);
+        const label = document.createElement('span');
+        label.className = 'arena__label';
+        label.textContent = arena.label;
+        const copy = document.createElement('span');
+        copy.className = 'arena__copy';
+        copy.textContent = arena.copy ?? '';
+        button.append(label, copy);
+        this.modeArenaList.append(button);
+      }
+      const chosen = arenas.find((arena) => arena.id === arenaId) ?? arenas[0];
+      this.modeArenaNote.textContent = chosen ? `Carte choisie · ${chosen.label}` : '';
     }
-    this.modeLocalNote.textContent = nextResetLabel
-      ? `Records locaux à cet appareil · nouveau défi dans ${nextResetLabel}.`
-      : 'Records locaux à cet appareil. Aucun classement en ligne.';
+    this.setDifficulty(difficulty);
+    this.modeLocalNote.textContent = 'Records locaux à cet appareil. Aucun classement en ligne.';
+  }
+
+  /** "prochaine cible : Henri — au nord-est, à 7 cases" */
+  setGuide(text = '') {
+    const value = text ?? '';
+    if (value === this.guideKey) return;
+    this.guideKey = value;
+    this.hudGuide.textContent = value;
+    this.hudGuide.hidden = !value;
   }
 
   /** Relic counter beside the stage chip; hidden on village hunts. */
@@ -954,14 +972,16 @@ export class MenuView {
     return { shared: false, method: 'unsupported' };
   }
 
-  showLeaderboard(runs = []) {
+  showLeaderboard(runs = [], { status = '' } = {}) {
     const safeRuns = Array.isArray(runs) ? runs : [];
     this.leaderboardSource.textContent = 'Records enregistrés sur cet appareil.';
+    this.leaderboardStatus.textContent = status;
     this.leaderboardGroups.replaceChildren();
 
     // Records are scoped to a chapter, so a village time never competes with a
-    // cemetery time. Old entries have no chapterId and belong to the village.
+    // cemetery time. The full story run has its own board.
     const boards = [
+      { id: RUN_BOARD_ID, label: RUN_BOARD_LABEL },
       { id: 'village', label: 'Le Village' },
       { id: 'cemetery', label: 'Le Cimetière' },
       { id: 'laboratory', label: 'Le Laboratoire' },
@@ -1022,7 +1042,7 @@ export class MenuView {
     if (!groups) {
       const empty = document.createElement('p');
       empty.className = 'leaderboard__empty';
-      empty.textContent = 'Aucun temps enregistré. Terminez un chapitre pour ouvrir le tableau.';
+      empty.textContent = 'Aucun temps enregistré. Terminez une nuit d’histoire pour ouvrir le tableau.';
       this.leaderboardGroups.append(empty);
     }
 
@@ -1112,7 +1132,7 @@ export class MenuView {
       name === 'stage'
         ? this.screens.stage
         : name === 'modes'
-          ? this.modesButton
+          ? this.endlessButton
           : this.playButton;
     window.requestAnimationFrame(() => target.focus({ preventScroll: true }));
   }
@@ -1121,7 +1141,6 @@ export class MenuView {
     return (
       this.leaderboardDialog.open ||
       this.nameDialog.open ||
-      this.storyDialog.open ||
       this.howtoDialog.open ||
       this.settingsDialog.open ||
       this.cosmeticsDialog.open

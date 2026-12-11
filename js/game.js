@@ -27,6 +27,8 @@ import {
   DIFFICULTIES,
   FINISH_TIMING,
   PLAYER_CREATURE_PROFILE,
+  RUN_BOARD_ID,
+  RUN_BOARD_LABEL,
   VICTOR_POWERS,
   chapterForStage,
   difficultyForStage,
@@ -39,7 +41,9 @@ import {
   HAZARD_SPEED_SCALE,
   STORM_VISIBILITY,
   THIN_ICE_SPEED_SCALE,
+  bearingLabel,
   cemeteryRng,
+  guideTarget,
   objectiveStatus,
   planCemeteryObjective,
 } from './cemetery.js';
@@ -53,12 +57,11 @@ import {
   chooseHuntStartPositions,
   mapById,
   restoreMaze,
+  walkableTiles,
 } from './maze.js';
 import { MenuView } from './menu.js';
 import {
-  dailyChallengeFor,
-  dailyResetAt,
-  dailyScore,
+  ENDLESS_ARENAS,
   endlessArenaForRun,
   endlessScore,
   endlessTierFor,
@@ -67,6 +70,8 @@ import { RunTimer, formatRunTime } from './timer.js';
 import { TouchControls } from './touch.js';
 import {
   awardChapterWin,
+  clearLeaderboard,
+  clearModeRecords,
   clearTutorialState,
   fastestTimeForDifficulty,
   loadCosmetics,
@@ -77,7 +82,6 @@ import {
   loadProgress,
   loadTutorialState,
   markChapterComplete,
-  recordDailyRun,
   recordEndlessRun,
   recordLeaderboardRun,
   saveCosmetics,
@@ -227,6 +231,9 @@ export class Game {
     this.modeState = loadModeState();
     this.modeHudTimer = 0;
     this.modeTierKey = '';
+    // Endless map choice; null falls back to the deterministic rotation.
+    this.modeArenaId = null;
+    this.guideCooldown = 0;
     this.cosmetics = loadCosmetics();
     this.adBusy = false;
     this.adPausedStage = false;
@@ -239,11 +246,12 @@ export class Game {
     });
 
     this.view = new MenuView({
-      onPlay: () => this.play(),
-      onModes: () => this.showModes(),
+      onPlay: () => this.showModes('campaign'),
+      onModes: () => this.showModes('campaign'),
+      onModesEndless: () => this.showModes('endless'),
       onModeCampaign: () => this.play(),
       onModeEndless: () => this.startMode('endless'),
-      onModeDaily: () => this.startMode('daily'),
+      onArena: (id) => this.selectArena(id),
       onModesBack: () => this.backToMenu(),
       onPlayAgain: () => this.advance(),
       onRestart: () => this.restart(),
@@ -253,6 +261,7 @@ export class Game {
       onSound: () => this.toggleSound(),
       onLeaderboard: () => this.openLeaderboard(),
       onLeaderboardClosed: () => this.audio.play('close'),
+      onResetRecords: () => this.resetRecords(),
       onNameSubmit: (name) => this.submitPlayerName(name),
       onCancelName: () => this.cancelNamePrompt(),
       onPrivacy: () => this.openPrivacy(),
@@ -571,7 +580,9 @@ export class Game {
     if (this.stageStatus !== 'playing') return;
     if (!this.player || !this.creature) return;
 
-    this.view.setRunTime(this.chapterElapsedMs(this.runTimer.elapsed()), this.bestTimeMs);
+    // The story is timed as one run from the first hunt to the last; chapters
+    // still keep their own split for the chapter records.
+    this.view.setRunTime(this.runElapsedMs(), this.bestTimeMs);
     const creature = this.creature;
     // Chapter III's floor banks and Chapter IV's weather run on one stage
     // clock; sample them before the step.
@@ -623,7 +634,12 @@ export class Game {
     });
     creature.update(dt);
     if (!this.storySealed) this.story?.update(dt, { creature });
+    if (!this.storySealed) {
+      const reached = this.story?.takeReached(creature);
+      if (reached) this.onStoryTargetReached(reached);
+    }
     this.updateObjective(dt);
+    this.syncGuide(dt);
     // Patrol enemies read the Creature's fresh tile and update after the
     // objective, so an alarm outranks a pickup card when both land in a frame.
     for (const guard of this.activeGuards()) {
@@ -649,8 +665,7 @@ export class Game {
 
     // Reaching the target wins before a same-frame catch.
     if (this.stageWon()) {
-      if (this.mode === 'daily') this.endMode('won', 'dailyComplete');
-      else this.beginFinisher();
+      this.beginFinisher();
       return;
     }
     if (creature.touches(this.player)) {
@@ -1011,34 +1026,105 @@ export class Game {
     const creature = this.creature;
     if (!creature) return false;
     if (this.mode === 'endless') return false;
-    if (this.mode === 'daily') {
-      const challenge = this.modeRun?.challenge;
-      if (!challenge) return false;
-      if (challenge.type === 'survive') {
-        return this.runTimer.elapsed() >= challenge.surviveMs;
-      }
-      if (challenge.type === 'collect') return Boolean(objective?.complete);
-    }
-    if (!objective) return Boolean(this.story?.creatureReachedElizabeth(creature));
+    if (!objective) return Boolean(this.story?.allReached);
     if (!objective.complete) return false;
-    if (objective.kind === 'rescue') {
-      return Boolean(this.story?.creatureReachedElizabeth(creature));
-    }
+    if (objective.kind === 'rescue') return Boolean(this.story?.allReached);
     return objective.doorAt(creature.col, creature.row);
   }
 
-  /** Play immediately; a name is only requested later, for a record. */
+  /** One clock for the whole story run, not one per stage. */
+  runElapsedMs() {
+    const stage = this.runTimer.elapsed();
+    return this.mode === 'campaign' ? this.totalTimeMs + stage : stage;
+  }
+
+  /**
+   * One of the village's three people has been reached. The others stay on
+   * the board, so the hunt continues until all three are found.
+   */
+  onStoryTargetReached(target) {
+    const story = this.story;
+    if (!story) return;
+    const remaining = story.activeTargets;
+    this.audio.play('pickup');
+    this.view.setObjective(this.storyObjectiveText());
+    this.view.showAlert({
+      tone: 'good',
+      title: `${target.character.name} rejoint`,
+      copy: remaining.length
+        ? `Encore ${remaining.length} personne${remaining.length > 1 ? 's' : ''} dans la nuit : ${remaining.map((entry) => entry.character.name).join(', ')}.`
+        : 'Les trois sont là. La nuit du village est terminée — la suite vous attend.',
+      duration: 2800,
+    });
+    this.renderer.relicEffect?.({ col: target.actor.col, row: target.actor.row });
+    this.analytics.track('story_target_reached', {
+      characterId: target.character.id,
+      remaining: remaining.length,
+      stageId: this.currentStage?.id ?? '',
+    });
+  }
+
+  /** Clear, numbered instructions for the village hunt. */
+  storyObjectiveText() {
+    const targets = this.story?.targets ?? [];
+    if (!targets.length) return '';
+    const remaining = targets.filter((target) => !target.reached);
+    const done = targets.length - remaining.length;
+    if (!remaining.length) return `Les ${targets.length} personnes sont atteintes.`;
+    return `Étape ${done + 1} sur ${targets.length} · Rejoignez ${remaining.map((entry) => entry.character.name).join(', ')} (${done}/${targets.length} atteints).`;
+  }
+
+  /** Names, distance and compass side of the next thing to walk to. */
+  syncGuide(dt = 0) {
+    this.guideCooldown = Math.max(0, this.guideCooldown - dt);
+    if (this.guideCooldown > 0) return;
+    this.guideCooldown = 0.25;
+
+    const creature = this.creature;
+    if (this.mode !== 'campaign' || !creature) {
+      this.view.setGuide('');
+      return;
+    }
+
+    // The village has no objective: guide to the nearest of its three people.
+    // The cemetery rescue only reveals Elizabeth once the crypt is open, so
+    // before that the relic/door guide stays authoritative.
+    // Always name the same person until they are reached, so the direction
+    // line does not flicker between two equally valid targets.
+    const storyTarget =
+      !this.storySealed && (!this.objective || this.objective.doorsOpen)
+        ? this.story?.activeTargets[0] ?? null
+        : null;
+    if (storyTarget) {
+      this.view.setGuide(
+        `Prochaine cible · ${storyTarget.character.name} — ${bearingLabel(creature, storyTarget.actor)}`,
+      );
+      return;
+    }
+
+    const guide = guideTarget(this.objective, creature);
+    this.view.setGuide(
+      guide ? `${guide.label} — ${bearingLabel(creature, guide.tile)}` : '',
+    );
+  }
+
+  /** The story is the normal mode: one click starts the campaign. */
   play() {
     if (this.screen === 'stage') return;
     this.analytics.track('play_click', { mode: 'campaign', source: 'menu' });
     this.startGame();
   }
 
-  showModes() {
+  /**
+   * Both modes open the same screen: the difficulty and, for the endless
+   * hunt, the map are chosen there, right before the run starts.
+   */
+  showModes(focus = 'campaign') {
     if (this.screen === 'stage') return;
     this.screen = 'modes';
     this.view.showScreen('modes');
     this.renderer.setScreen('menu');
+    this.view.setModeFocus(focus);
     this.refreshModes();
     this.audio.play('open');
   }
@@ -1046,19 +1132,6 @@ export class Game {
   refreshModes() {
     const modeState = loadModeState();
     this.modeState = modeState;
-    const challenge = dailyChallengeFor(new Date());
-    const record = modeState.daily.records[challenge.key];
-    const resetMs = Math.max(0, dailyResetAt(new Date()) - Date.now());
-    const minutes = Math.floor(resetMs / 60000);
-    const hours = Math.floor(minutes / 60);
-    const nextResetLabel = hours
-      ? `${hours} h ${String(minutes % 60).padStart(2, '0')}`
-      : `${Math.max(1, minutes)} min`;
-    const typeLabel = {
-      escape: 'Évasion',
-      collect: 'Collecte',
-      survive: 'Survie',
-    }[challenge.type];
 
     this.view.renderModes({
       campaign: {
@@ -1069,23 +1142,27 @@ export class Game {
         bestScore: modeState.endless.bestScore,
         bestTimeMs: modeState.endless.bestTimeMs,
       },
-      daily: {
-        title: challenge.title,
-        arenaLabel: challenge.arenaLabel,
-        difficultyLabel: DIFFICULTIES[challenge.difficulty].label,
-        typeLabel,
-        goal: challenge.goal,
-        rewardXp: challenge.rewardXp,
-        completed: Boolean(record?.completed),
-        score: record?.score ?? 0,
-      },
-      nextResetLabel,
+      arenas: ENDLESS_ARENAS.map((arena) => ({
+        id: arena.id,
+        label: arena.label,
+        copy: arena.copy,
+      })),
+      arenaId: this.modeArenaId ?? ENDLESS_ARENAS[0].id,
+      difficulty: this.settings.difficulty,
     });
+  }
+
+  /** Endless map choice; the run keeps it, the fallback is the rotation. */
+  selectArena(id) {
+    if (!ENDLESS_ARENAS.some((arena) => arena.id === id)) return;
+    this.modeArenaId = id;
+    this.refreshModes();
+    this.audio.play('move');
   }
 
   /** Enter an additional mode without touching campaign progress. */
   startMode(mode, force = false) {
-    if (mode !== 'endless' && mode !== 'daily') return;
+    if (mode !== 'endless') return;
     if (this.screen === 'stage' && !force) return;
     const source =
       this.screen === 'menu' ? 'menu' : this.screen === 'modes' ? 'modes' : 'result';
@@ -1103,8 +1180,7 @@ export class Game {
     this.totalTimeMs = 0;
     this.view.showScreen('stage');
     this.renderer.setScreen('stage');
-    if (mode === 'endless') this.startEndlessRun();
-    else this.startDailyRun();
+    this.startEndlessRun();
     window.requestAnimationFrame(() => this.syncStageInsets());
     this.audio.play('confirm');
   }
@@ -1112,7 +1188,9 @@ export class Game {
   startEndlessRun() {
     const modeState = loadModeState();
     this.modeState = modeState;
-    const arena = endlessArenaForRun(modeState.endless.runs);
+    const arena =
+      ENDLESS_ARENAS.find((entry) => entry.id === this.modeArenaId) ??
+      endlessArenaForRun(modeState.endless.runs);
     const map = mapById(arena.mapId);
     const base = DIFFICULTIES[this.settings.difficulty] ?? DIFFICULTIES.normal;
     const tier = endlessTierFor(0);
@@ -1151,52 +1229,6 @@ export class Game {
     this.applyEndlessTier(tier, false);
     this.view.setModeHud({ mode: 'endless', score: 0, bestScore: this.modeRun.bestScore });
     this.analytics.track('mode_started', { mode: 'endless', arena: arena.id });
-  }
-
-  startDailyRun() {
-    const modeState = loadModeState();
-    this.modeState = modeState;
-    const challenge = dailyChallengeFor(new Date());
-    const map = mapById(challenge.mapId);
-    const base = DIFFICULTIES[challenge.difficulty] ?? DIFFICULTIES.normal;
-    const record = modeState.daily.records[challenge.key];
-    const stage = {
-      id: `daily-${challenge.key}`,
-      title: challenge.title,
-      chapterId: 'daily',
-      objective: challenge.objectives,
-    };
-
-    this.startModeStage({
-      mode: 'daily',
-      map,
-      stage,
-      difficulty: { ...base },
-      objectiveConfig: challenge.objectives,
-      label: `Défi du jour · ${challenge.arenaLabel}`,
-      title: challenge.title,
-      objective: `${challenge.goal} ${challenge.scoreRule}`,
-      bestTimeMs: record?.timeMs ?? null,
-    });
-
-    this.modeRun = {
-      kind: 'daily',
-      challenge,
-      baseDifficulty: base,
-      encounters: new Set(),
-      mapLabel: map.label,
-      elapsedMs: 0,
-    };
-    this.view.setModeHud({
-      mode: 'daily',
-      detail: `Temps ${formatRunTime(0)} · ${formatRunTime(challenge.limitMs)}`,
-    });
-    this.analytics.track('mode_started', {
-      mode: 'daily',
-      day: challenge.key,
-      type: challenge.type,
-      mapId: challenge.mapId,
-    });
   }
 
   modeDifficulty(base, tier) {
@@ -1413,26 +1445,8 @@ export class Game {
           bestScore: this.modeRun.bestScore,
         });
       }
-      return false;
     }
 
-    const challenge = this.modeRun.challenge;
-    if (challenge.type === 'survive' && elapsed >= challenge.surviveMs) {
-      this.endMode('won', 'dailySurvived');
-      return true;
-    }
-    if (elapsed >= challenge.limitMs) {
-      this.endMode('lost', 'dailyTimeout');
-      return true;
-    }
-    this.modeHudTimer -= dt;
-    if (this.modeHudTimer <= 0) {
-      this.modeHudTimer = 0.2;
-      this.view.setModeHud({
-        mode: 'daily',
-        detail: `Temps ${formatRunTime(elapsed)} · ${formatRunTime(challenge.limitMs)}`,
-      });
-    }
     return false;
   }
 
@@ -1485,58 +1499,9 @@ export class Game {
         totalXp: record.totalXp,
       };
     } else {
-      const challenge = run.challenge;
-      const score = won
-        ? dailyScore({
-            type: challenge.type,
-            timeMs: elapsed,
-            relics: this.objective?.collected ?? 0,
-            limitMs: challenge.limitMs,
-          })
-        : 0;
-      const record = won
-        ? recordDailyRun({
-            key: challenge.key,
-            score,
-            timeMs: elapsed,
-            rewardXp: challenge.rewardXp,
-          })
-        : null;
-      if (record) this.modeState = record.mode;
-      const best = record?.bestScore ?? this.modeState.daily.records[challenge.key]?.score ?? 0;
-      story = {
-        label: 'Défi du jour',
-        title: won ? challenge.title : 'Le jour vous a rattrapé.',
-        copy: won
-          ? `${challenge.goal} Le défi est enregistré sur cet appareil, avec la même carte pour toute la journée UTC.`
-          : cause === 'dailyTimeout'
-            ? 'La limite du jour est tombée avant l’objectif. Le défi reste le même jusqu’au prochain minuit UTC.'
-            : 'Victor vous a rejoint avant la fin du défi. La carte et l’objectif restent identiques jusqu’au prochain minuit UTC.',
-        epilogue: 'Défi local : aucun classement en ligne, aucune obligation de campagne.',
-      };
-      modeResult = {
-        label: 'Défi du jour',
-        score,
-        bestScore: best,
-        xpGained: record?.xpGained ?? 0,
-        rewardText: record?.firstCompletion
-          ? `Première réussite du jour · +${record.xpGained} XP`
-          : record?.xpGained
-            ? `Nouveau score local · +${record.xpGained} XP`
-            : won
-              ? 'Défi déjà validé aujourd’hui · aucun XP supplémentaire.'
-              : 'Aucun XP : le défi n’est pas encore validé.',
-        replayLabel: 'Retenter le défi',
-      };
-      rewards = {
-        xpGained: record?.xpGained ?? 0,
-        newAchievements: record?.newAchievements ?? [],
-        totalXp: record?.totalXp ?? 0,
-      };
+      return;
     }
 
-    const board = run?.kind === 'endless' ? 'endless' : 'daily';
-    const challengeKey = run?.challenge?.key ?? null;
     this.lastResult = {
       outcome: won ? 'won' : 'lost',
       mode: this.mode,
@@ -1554,19 +1519,13 @@ export class Game {
       cause,
       difficulty: this.currentDifficulty?.id ?? 'normal',
       stageId: this.currentStage?.id ?? '',
-      challengeKey,
-      challengeType: run?.challenge?.type ?? '',
       score: modeResult.score,
       durationMs: elapsed,
     };
     this.analytics.track(won ? 'stage_completed' : 'stage_failed', modeEventProps);
-    if (won && board === 'daily') {
-      this.analytics.track('daily_challenge_completed', modeEventProps);
-    }
     this.trackAchievements(rewards?.newAchievements, {
       mode: this.mode,
       difficulty: this.currentDifficulty?.id ?? 'normal',
-      challengeKey,
     });
 
     this.view.showStageResult({
@@ -1756,11 +1715,25 @@ export class Game {
       rules: CREATURE_RULES,
       onWallBreak: (wall) => this.wallBroken(wall),
     });
-    this.story = stage.characterId
+    // Chapter I puts William, Henri and Elizabeth on the same map. The single
+    // character form is still used by the cemetery rescue.
+    const characterIds = stage.characterIds?.length
+      ? stage.characterIds
+      : stage.characterId
+        ? [stage.characterId]
+        : [];
+    const characters = characterIds
+      .map((id) => PROTECTED_CHARACTERS[id])
+      .filter(Boolean);
+    const storySpawns =
+      characters.length > 1
+        ? this.pickStorySpawns(starts.creature, characters.length)
+        : [starts.elizabeth];
+    this.story = characters.length
       ? new StoryLevel({
           maze: this.maze,
-          elizabeth: starts.elizabeth,
-          protectedCharacter: PROTECTED_CHARACTERS[stage.characterId],
+          elizabeth: storySpawns,
+          characters,
           rules: { ...STORY_RULES, elizabethSpeed: difficulty.elizabethSpeed },
         })
       : null;
@@ -1774,6 +1747,8 @@ export class Game {
       chapter,
       objective: this.objective,
       objectiveCopy: objectiveStatus(stage, this.objective),
+      characterNames: characters.map((character) => character.name),
+      storySteps: this.story ? this.storyObjectiveText() : '',
     });
     this.syncCreaturePower();
     this.syncVictorPower();
@@ -1788,7 +1763,7 @@ export class Game {
     this.bestTimeMs = fastestTimeForDifficulty(
       loadLeaderboard(),
       difficulty.id,
-      chapter.id,
+      RUN_BOARD_ID,
     );
     this.analytics.track('stage_started', {
       mode: 'campaign',
@@ -1797,7 +1772,7 @@ export class Game {
       chapterLabel: chapter.label,
       stageId: stage.id,
       mapId: map?.id ?? '',
-      characterId: stage.characterId ?? '',
+      characterId: characterIds.join(','),
       stageIndex: position.index + 1,
       campaignStage: this.campaign.stageIndex + 1,
       campaignTotal: CAMPAIGN_STAGES.length,
@@ -1805,7 +1780,8 @@ export class Game {
       boss: Boolean(this.boss),
     });
     this.runTimer.reset();
-    this.view.setRunTime(this.chapterElapsedMs(), this.bestTimeMs);
+    this.guideCooldown = 0;
+    this.view.setRunTime(this.runElapsedMs(), this.bestTimeMs);
     this.movedThisRun = false;
     this.dashedThisRun = false;
     this.victorAlert = 'patrol';
@@ -1816,6 +1792,39 @@ export class Game {
     this.syncTouchControls();
     window.requestAnimationFrame(() => this.syncStageInsets());
     this.beginCountdown();
+  }
+
+  /**
+   * Spread the village's three people across the map, away from the Creature
+   * and from each other, so no hunt starts with them stacked on one junction.
+   */
+  pickStorySpawns(creature, count) {
+    const pool = walkableTiles(this.maze)
+      .filter((tile) => tile.col !== creature.col || tile.row !== creature.row)
+      .map((tile) => ({
+        tile,
+        distance: Math.max(
+          Math.abs(tile.col - creature.col),
+          Math.abs(tile.row - creature.row),
+        ),
+      }))
+      .sort((a, b) => b.distance - a.distance);
+
+    const picked = [];
+    for (const entry of pool) {
+      if (picked.length >= count) break;
+      const farEnough = picked.every(
+        (tile) =>
+          Math.max(Math.abs(tile.col - entry.tile.col), Math.abs(tile.row - entry.tile.row)) >=
+          4,
+      );
+      if (farEnough) picked.push(entry.tile);
+    }
+    for (const entry of pool) {
+      if (picked.length >= count) break;
+      if (!picked.includes(entry.tile)) picked.push(entry.tile);
+    }
+    return picked.slice(0, count);
   }
 
   /** Show the five-second warning; the clock starts when it reaches zero. */
@@ -1850,7 +1859,8 @@ export class Game {
     this.syncTouchControls();
     window.requestAnimationFrame(() => this.syncStageInsets());
     this.runTimer.start();
-    this.view.setRunTime(this.totalTimeMs, this.bestTimeMs);
+    this.view.setRunTime(this.runElapsedMs(), this.bestTimeMs);
+    this.syncGuide(0);
     this.audio.play('move');
 
     const firstStage =
@@ -2114,7 +2124,7 @@ export class Game {
     this.ads.gameplayStop();
     this.syncTouchControls();
     this.runTimer.pause();
-    this.view.setRunTime(this.chapterElapsedMs(this.runTimer.elapsed()), this.bestTimeMs);
+    this.view.setRunTime(this.runElapsedMs(), this.bestTimeMs);
     this.freezeActors();
     this.view.showPause();
     this.audio.play('open');
@@ -2143,7 +2153,7 @@ export class Game {
    */
   beginFinisher() {
     if (this.stageStatus !== 'playing') return;
-    const victim = this.story?.elizabeth;
+    const victim = this.story?.lastReached?.actor ?? this.story?.elizabeth;
     if (!victim) {
       this.endRun('won', 'creatureWin');
       return;
@@ -2262,8 +2272,8 @@ export class Game {
     this.pendingRun = null;
     this.chapterReward = null;
     if (won && isChapterFinal) {
-      const character = this.story?.protectedCharacter;
-      const run = {
+      const character = this.story?.lastReached?.character ?? this.story?.protectedCharacter;
+      const chapterRun = {
         name: this.playerName ?? DEFAULT_PLAYER_NAME,
         difficulty: this.currentDifficulty.id,
         chapterId: chapter?.id ?? 'village',
@@ -2275,6 +2285,19 @@ export class Game {
         mapLabel: this.currentMap?.label ?? '',
         at: new Date().toISOString(),
       };
+      // The story run is the headline record: one clock for all four chapters.
+      const runEntry = isCampaignFinal
+        ? {
+            ...chapterRun,
+            chapterId: RUN_BOARD_ID,
+            chapterLabel: RUN_BOARD_LABEL,
+            timeMs: this.totalTimeMs,
+            characterId: '',
+            characterName: '',
+            mapId: '',
+            mapLabel: `${CHAPTERS.length} chapitres`,
+          }
+        : chapterRun;
       this.chapterReward = markChapterComplete(chapter?.id ?? 'village');
       rewards = awardChapterWin({
         chapterId: chapter?.id ?? 'village',
@@ -2283,15 +2306,19 @@ export class Game {
         timeMs: chapterTimeMs,
         isCampaignFinal,
       });
-      if (this.playerName) record = recordLeaderboardRun(run);
-      else this.pendingRun = run;
+      if (this.playerName) {
+        record = recordLeaderboardRun(chapterRun);
+        if (isCampaignFinal) record = recordLeaderboardRun(runEntry);
+      } else {
+        this.pendingRun = runEntry;
+      }
     }
 
     const campaignFinal = won && isCampaignFinal;
     const campaignStats = campaignFinal
       ? {
           chapters: CHAPTERS.length,
-          stages: CHAPTERS.length * 3,
+          stages: CAMPAIGN_STAGES.length,
           totalTimeMs: this.totalTimeMs,
           difficulty: this.currentDifficulty?.label ?? 'Normal',
           campaigns: rewards?.campaigns ?? 1,
@@ -2356,7 +2383,12 @@ export class Game {
       rewards,
       nextTargetName: nextStage?.characterId
         ? PROTECTED_CHARACTERS[nextStage.characterId]?.name ?? ''
-        : '',
+        : nextStage?.characterIds?.length
+          ? nextStage.characterIds
+              .map((id) => PROTECTED_CHARACTERS[id]?.name)
+              .filter(Boolean)
+              .join(', ')
+          : '',
     });
     this.audio.play(won ? 'win' : 'lose');
 
@@ -2429,7 +2461,7 @@ export class Game {
     if (this.player) this.player.moving = false;
     if (this.player?.clone) this.player.clone.moving = false;
     if (this.creature) this.creature.moving = false;
-    if (this.story?.elizabeth) this.story.elizabeth.moving = false;
+    for (const actor of this.story?.actors ?? []) actor.moving = false;
     for (const guard of this.guards) guard.moving = false;
     if (this.boss) this.boss.moving = false;
   }
@@ -2499,6 +2531,7 @@ export class Game {
     this.tutorial.stop();
     this.view.setTutorialTip(null);
     this.view.hideAlert();
+    this.view.setGuide('');
     this.pendingRun = null;
     this.syncTouchControls();
     this.runTimer.stop();
@@ -2551,6 +2584,7 @@ export class Game {
     this.view.setDifficulty(id);
     this.audio.play('move');
     this.persist(this.settings);
+    if (this.screen === 'modes') this.refreshModes();
   }
 
   toggleSound() {
@@ -2564,6 +2598,20 @@ export class Game {
   openLeaderboard() {
     this.audio.play('open');
     this.view.showLeaderboard(loadLeaderboard());
+  }
+
+  /** "Effacer les records": every local time and Endless best starts over. */
+  resetRecords() {
+    clearLeaderboard();
+    clearModeRecords();
+    this.modeState = loadModeState();
+    this.bestTimeMs = null;
+    this.view.showLeaderboard(loadLeaderboard(), {
+      status: 'Records effacés. La table est vide.',
+    });
+    this.refreshModes();
+    this.audio.play('confirm');
+    this.analytics.track('records_cleared');
   }
 
   trackAchievements(achievements, props = {}) {
@@ -2629,7 +2677,7 @@ export class Game {
 
     if (event.key === 'Enter' && !onControl) {
       event.preventDefault();
-      this.play();
+      this.showModes('campaign');
     }
   }
 }
