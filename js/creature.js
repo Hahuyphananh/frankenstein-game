@@ -41,6 +41,9 @@ export class Creature extends GridActor {
     this.lives = rules.lives;
     this.invulnerableFor = 0;
     this.baseSpeed = profile.speed;
+    // Set by the stage when the creature stands on rough ground. Dashing
+    // ignores it so the dash stays a way out of the mist.
+    this.terrainScale = 1;
     this.spawnPoints = Object.freeze(
       (spawnPoints?.length ? spawnPoints : [spawn]).map((tile) =>
         Object.freeze({ col: tile.col, row: tile.row }),
@@ -60,6 +63,7 @@ export class Creature extends GridActor {
     this.invulnerableFor = 0;
     this.dashFor = 0;
     this.dashCooldownFor = this.profile?.dashCooldown ?? 0;
+    this.terrainScale = 1;
     this.speed = this.baseSpeed ?? this.profile?.speed ?? this.speed;
     this.wallsBrokenThisDash = 0;
   }
@@ -137,7 +141,7 @@ export class Creature extends GridActor {
       this.dashFor = Math.max(0, this.dashFor - dt);
       this.speed = this.baseSpeed * (this.profile.dashMultiplier ?? 2);
     } else {
-      this.speed = this.baseSpeed;
+      this.speed = this.baseSpeed * (this.terrainScale ?? 1);
       if (this.canDash(context)) this.beginDash();
     }
 

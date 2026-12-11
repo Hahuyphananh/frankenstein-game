@@ -135,6 +135,102 @@ export function generateMazeLayout({
   return grid.map((cells) => cells.join(''));
 }
 
+function shuffleWith(list, rng) {
+  const copy = list.slice();
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(rng() * (index + 1));
+    [copy[index], copy[swap]] = [copy[swap], copy[index]];
+  }
+  return copy;
+}
+
+/**
+ * Chapter III — the Laboratory.
+ *
+ * Not a street maze: a rectilinear plant of long utility corridors and open
+ * experiment halls, with isolated machinery pillars for cover. The perimeter
+ * stays a street ring, so every corner remains a valid Creature spawn and the
+ * plant can never be cut in two. Halls are deliberately wider than the
+ * cemetery's alleys; the chapter reads as rooms and corridors, not tombs.
+ */
+export function generateLaboratoryLayout({
+  rng = Math.random,
+  columns = DEFAULT_COLUMNS,
+  rows = DEFAULT_ROWS,
+  hallChance = 0.55,
+  pillarChance = 0.18,
+} = {}) {
+  if (columns < 15 || rows < 11) {
+    throw new Error('generateLaboratoryLayout: maze is too small.');
+  }
+
+  const grid = Array.from({ length: rows }, () => new Array(columns).fill(TILE.WALL));
+  const left = 1;
+  const top = 1;
+  const right = columns - 2;
+  const bottom = rows - 2;
+
+  for (let col = left; col <= right; col += 1) {
+    grid[top][col] = TILE.PELLET;
+    grid[bottom][col] = TILE.PELLET;
+  }
+  for (let row = top; row <= bottom; row += 1) {
+    grid[row][left] = TILE.PELLET;
+    grid[row][right] = TILE.PELLET;
+  }
+
+  // Two horizontal and three vertical service spines, varied per plant.
+  const horizontal = shuffleWith([4, 5, 8, 9, 10], rng)
+    .slice(0, 2)
+    .sort((a, b) => a - b);
+  const vertical = shuffleWith([5, 6, 9, 10, 13, 14, 17, 18, 21], rng)
+    .slice(0, 3)
+    .sort((a, b) => a - b);
+
+  for (const row of horizontal) {
+    for (let col = left; col <= right; col += 1) grid[row][col] = TILE.PELLET;
+  }
+  for (const col of vertical) {
+    for (let row = top; row <= bottom; row += 1) grid[row][col] = TILE.PELLET;
+  }
+
+  const colEdges = [left, ...vertical, right];
+  const rowEdges = [top, ...horizontal, bottom];
+
+  for (let ci = 0; ci < colEdges.length - 1; ci += 1) {
+    for (let ri = 0; ri < rowEdges.length - 1; ri += 1) {
+      const startCol = colEdges[ci] + 1;
+      const endCol = colEdges[ci + 1] - 1;
+      const startRow = rowEdges[ri] + 1;
+      const endRow = rowEdges[ri + 1] - 1;
+      if (endCol - startCol < 1 || endRow - startRow < 0) continue;
+
+      // Every block is either sealed machinery or an experiment hall.
+      if (rng() >= hallChance) continue;
+      for (let row = startRow; row <= endRow; row += 1) {
+        for (let col = startCol; col <= endCol; col += 1) grid[row][col] = TILE.PELLET;
+      }
+
+      // Isolated wall cells are the machinery standing in the hall. Only
+      // single cells are placed, and never on the hall's edge, so the hall
+      // always stays walkable around them.
+      for (let row = startRow + 1; row < endRow; row += 1) {
+        for (let col = startCol + 1; col < endCol; col += 1) {
+          if (rng() >= pillarChance) continue;
+          const freeAround =
+            grid[row - 1][col] !== TILE.WALL &&
+            grid[row + 1][col] !== TILE.WALL &&
+            grid[row][col - 1] !== TILE.WALL &&
+            grid[row][col + 1] !== TILE.WALL;
+          if (freeAround) grid[row][col] = TILE.WALL;
+        }
+      }
+    }
+  }
+
+  return grid.map((cells) => cells.join(''));
+}
+
 /** Deterministic random source so the reusable village pool survives reloads. */
 function seededRandom(seed) {
   let state = seed >>> 0;
@@ -164,13 +260,84 @@ const MAP_DEFINITIONS = Object.freeze([
     label: 'Le Dédale',
     options: { openSquareChance: 0.04, alleyChance: 0.52 },
   },
+  // Chapter II — Plainpalais. The cemetery is almost all narrow passages:
+  // a few open plots for the finale, and long alleys between the tombs.
+  {
+    seed: 0x6a09e667,
+    id: 'cemetery-1',
+    label: 'Cimetière · Les grilles',
+    theme: 'cemetery',
+    options: { openSquareChance: 0.05, alleyChance: 0.5 },
+  },
+  {
+    seed: 0xbb67ae85,
+    id: 'cemetery-2',
+    label: 'Cimetière · Les reliques',
+    theme: 'cemetery',
+    options: { openSquareChance: 0.02, alleyChance: 0.6 },
+  },
+  {
+    seed: 0x3c6ef372,
+    id: 'cemetery-3',
+    label: 'Cimetière · Le caveau',
+    theme: 'cemetery',
+    options: { openSquareChance: 0.1, alleyChance: 0.42 },
+  },
+  // Chapter III — the Laboratory. Wide service corridors, open experiment
+  // halls and machinery pillars instead of streets or tombs.
+  {
+    seed: 0xa54ff53a,
+    id: 'laboratory-1',
+    label: 'Laboratoire · L’atelier',
+    theme: 'laboratory',
+    options: { hallChance: 0.62, pillarChance: 0.16 },
+  },
+  {
+    seed: 0x510e527f,
+    id: 'laboratory-2',
+    label: 'Laboratoire · Les expériences',
+    theme: 'laboratory',
+    options: { hallChance: 0.44, pillarChance: 0.26 },
+  },
+  {
+    seed: 0x1f83d9ab,
+    id: 'laboratory-3',
+    label: 'Laboratoire · L’abomination',
+    theme: 'laboratory',
+    options: { hallChance: 0.5, pillarChance: 0.34 },
+  },
+  // Chapter IV — the Arctic. Frozen lakes open the blocks into wide, exposed
+  // fields, while long snow paths keep the chapter about navigation.
+  {
+    seed: 0x5be0cd19,
+    id: 'arctic-1',
+    label: 'Arctique · Le grand froid',
+    theme: 'arctic',
+    options: { openSquareChance: 0.26, alleyChance: 0.4 },
+  },
+  {
+    seed: 0xcbbb9d5d,
+    id: 'arctic-2',
+    label: 'Arctique · La poursuite',
+    theme: 'arctic',
+    options: { openSquareChance: 0.34, alleyChance: 0.46 },
+  },
+  {
+    seed: 0x629a292a,
+    id: 'arctic-3',
+    label: 'Arctique · La dernière course',
+    theme: 'arctic',
+    options: { openSquareChance: 0.22, alleyChance: 0.54 },
+  },
 ]);
 
 /** Stable villages, generated once and reused across runs. */
 export const MAP_POOL = Object.freeze(
   MAP_DEFINITIONS.map((definition) => {
+    const generate =
+      definition.theme === 'laboratory' ? generateLaboratoryLayout : generateMazeLayout;
     const layout = Object.freeze(
-      generateMazeLayout({
+      generate({
         rng: seededRandom(definition.seed),
         ...definition.options,
       }),
@@ -178,10 +345,21 @@ export const MAP_POOL = Object.freeze(
     return Object.freeze({
       id: definition.id,
       label: definition.label,
+      theme: definition.theme ?? 'village',
       layout,
     });
   }),
 );
+
+/** Chapter I maps: the village rotation never borrows a cemetery layout. */
+export const VILLAGE_MAPS = Object.freeze(
+  MAP_POOL.filter((map) => map.theme === 'village'),
+);
+
+/** Look one map up by id, regardless of theme. */
+export function mapById(id) {
+  return MAP_POOL.find((map) => map.id === id) ?? null;
+}
 
 const VALID_TILES = new Set(Object.values(TILE));
 

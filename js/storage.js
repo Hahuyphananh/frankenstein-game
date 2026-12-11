@@ -1,7 +1,7 @@
 /**
- * Guarded, offline persistence. Settings, the player's name and the three
- * difficulty boards are stored in cookies; old localStorage data is read once
- * and migrated so existing local records are not lost.
+ * Guarded, offline persistence. Settings, the player's name, chapter progress
+ * and the per-difficulty records are stored in cookies; old localStorage data
+ * is read once and migrated so existing local records are not lost.
  */
 
 import {
@@ -12,10 +12,14 @@ import {
   LEGACY_LEADERBOARD_KEY,
   LEGACY_SETTINGS_KEY,
   PLAYER_NAME_COOKIE,
+  PROGRESS_COOKIE,
+  REWARDS_COOKIE,
   SETTINGS_COOKIE,
+  TUTORIAL_COOKIE,
   isDifficulty,
   sanitizePlayerName,
 } from './config.js';
+import { applyChapterWin, normalizeRewards } from './rewards.js';
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
@@ -103,6 +107,30 @@ export function savePlayerName(name) {
   return safeName;
 }
 
+/**
+ * Onboarding state. Null means the player has never been shown the tutorial,
+ * which is the only case in which it starts automatically.
+ */
+export function loadTutorialState() {
+  const raw = readCookie(TUTORIAL_COOKIE);
+  return raw === 'done' || raw === 'skipped' ? raw : null;
+}
+
+export function saveTutorialState(state) {
+  if (state !== 'done' && state !== 'skipped') return false;
+  return writeCookie(TUTORIAL_COOKIE, state);
+}
+
+/** "Rejouer le tutoriel" forgets the completion so the next run shows it. */
+export function clearTutorialState() {
+  try {
+    document.cookie = `${TUTORIAL_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax`;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function cleanText(value, maxLength = 80) {
   return typeof value === 'string' ? value.slice(0, maxLength) : '';
 }
@@ -116,8 +144,14 @@ export function normalizeLeaderboardEntry(entry) {
     return null;
   }
 
+  // Older entries were recorded before Chapter II existed; they are village
+  // records and must keep competing only against other village records.
+  const chapterId = cleanText(entry.chapterId, 40) || 'village';
+
   return Object.freeze({
     difficulty: entry.difficulty,
+    chapterId,
+    chapterLabel: cleanText(entry.chapterLabel, 80),
     timeMs: Math.round(timeMs),
     name: sanitizePlayerName(entry.name),
     characterId: cleanText(entry.characterId, 40),
@@ -132,17 +166,36 @@ function compareRuns(a, b) {
   return a.timeMs - b.timeMs || a.at.localeCompare(b.at);
 }
 
-/** Keep the fastest five entries for each difficulty. */
+/** Board order: every difficulty, then each chapter in campaign order. */
+const CHAPTER_BOARD_ORDER = Object.freeze([
+  'village',
+  'cemetery',
+  'laboratory',
+  'arctic',
+]);
+
+const boardKey = (difficulty, chapterId) => `${difficulty}:${chapterId}`;
+
+/** Keep the fastest five entries for each difficulty and chapter board. */
 export function normalizeLeaderboard(value) {
   const entries = Array.isArray(value)
     ? value.map(normalizeLeaderboardEntry).filter(Boolean)
     : [];
 
-  return DIFFICULTY_ORDER.flatMap((difficulty) =>
-    entries
-      .filter((entry) => entry.difficulty === difficulty)
-      .sort(compareRuns)
-      .slice(0, LEADERBOARD_LIMIT),
+  const boards = new Map();
+  for (const entry of entries) {
+    const key = boardKey(entry.difficulty, entry.chapterId);
+    if (!boards.has(key)) boards.set(key, []);
+    boards.get(key).push(entry);
+  }
+
+  const keys = DIFFICULTY_ORDER.flatMap((difficulty) =>
+    CHAPTER_BOARD_ORDER.map((chapterId) => boardKey(difficulty, chapterId)),
+  );
+  for (const key of boards.keys()) if (!keys.includes(key)) keys.push(key);
+
+  return keys.flatMap((key) =>
+    (boards.get(key) ?? []).sort(compareRuns).slice(0, LEADERBOARD_LIMIT),
   );
 }
 
@@ -158,21 +211,16 @@ export function insertLeaderboardRun(runs, run, limit = LEADERBOARD_LIMIT) {
   }
 
   const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : LEADERBOARD_LIMIT;
-  const sameBoard = [
-    ...existing.filter((candidate) => candidate.difficulty === entry.difficulty),
-    entry,
-  ]
+  const isSameBoard = (candidate) =>
+    candidate.difficulty === entry.difficulty && candidate.chapterId === entry.chapterId;
+  const sameBoard = [...existing.filter(isSameBoard), entry]
     .sort(compareRuns)
     .slice(0, safeLimit);
   const rank = sameBoard.indexOf(entry) + 1;
-  const next = DIFFICULTY_ORDER.flatMap((difficulty) =>
-    difficulty === entry.difficulty
-      ? sameBoard
-      : existing.filter((candidate) => candidate.difficulty === difficulty),
-  );
+  const next = [...existing.filter((candidate) => !isSameBoard(candidate)), ...sameBoard];
 
   return {
-    runs: next,
+    runs: normalizeLeaderboard(next),
     rank,
     isBest: rank === 1,
     entry: rank > 0 ? entry : null,
@@ -228,10 +276,69 @@ export function recordLeaderboardRun(run) {
   return result;
 }
 
-/** Fastest stored time for one difficulty, used by the live HUD comparison. */
-export function fastestTimeForDifficulty(runs, difficulty) {
+/** Fastest stored time for one difficulty and chapter, for the HUD race. */
+export function fastestTimeForDifficulty(runs, difficulty, chapterId = 'village') {
   const entries = normalizeLeaderboard(runs).filter(
-    (entry) => entry.difficulty === difficulty,
+    (entry) => entry.difficulty === difficulty && entry.chapterId === chapterId,
   );
   return entries.length ? entries[0].timeMs : null;
+}
+
+/**
+ * Chapter completion, the campaign's only progression state. It is stored
+ * beside the records and survived the Chapter II update: an existing save
+ * simply has no completed chapter yet.
+ */
+export function loadProgress() {
+  const raw = readCookie(PROGRESS_COOKIE);
+  if (!raw) return [];
+
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((value) => typeof value === 'string' && value.length <= 40)
+      .slice(0, 12);
+  } catch {
+    return [];
+  }
+}
+
+export function saveProgress(chapters) {
+  return writeCookie(PROGRESS_COOKIE, JSON.stringify(chapters));
+}
+
+/* ------------------------------------------------------------- rewards */
+
+export function loadRewards() {
+  const raw = readCookie(REWARDS_COOKIE);
+  if (!raw) return normalizeRewards(null);
+  try {
+    return normalizeRewards(JSON.parse(raw));
+  } catch {
+    return normalizeRewards(null);
+  }
+}
+
+export function saveRewards(rewards) {
+  return writeCookie(REWARDS_COOKIE, JSON.stringify(normalizeRewards(rewards)));
+}
+
+/** Award one chapter win and persist XP/achievements atomically. */
+export function awardChapterWin(event = {}) {
+  const result = applyChapterWin(loadRewards(), event);
+  saveRewards(result.rewards);
+  return result;
+}
+
+/** Mark a chapter finished; firstTime tells the result card it is new. */
+export function markChapterComplete(chapterId) {
+  const safeId = typeof chapterId === 'string' && chapterId ? chapterId : 'village';
+  const completed = loadProgress();
+  const firstTime = !completed.includes(safeId);
+  if (firstTime) {
+    completed.push(safeId);
+    saveProgress(completed);
+  }
+  return { chapterId: safeId, firstTime, completed };
 }

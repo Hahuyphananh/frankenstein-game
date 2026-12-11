@@ -50,6 +50,70 @@ const VOICES = {
     { f: 196, d: 0.22, type: 'triangle', gain: 0.07, at: 0.16 },
     { f: 130.81, d: 0.4, type: 'triangle', gain: 0.08, at: 0.34 },
   ],
+  // Chapter II cues.
+  pickup: [
+    { f: 880, d: 0.09, type: 'triangle', gain: 0.07 },
+    { f: 1318.51, d: 0.18, type: 'triangle', gain: 0.05, at: 0.07 },
+  ],
+  gate: [
+    { f: 110, d: 0.32, type: 'sawtooth', gain: 0.05 },
+    { f: 146.83, d: 0.34, type: 'triangle', gain: 0.05, at: 0.06 },
+    { f: 329.63, d: 0.22, type: 'triangle', gain: 0.04, at: 0.24 },
+  ],
+  crypt: [
+    { f: 174.61, d: 0.18, type: 'sine', gain: 0.06 },
+    { f: 116.54, d: 0.28, type: 'triangle', gain: 0.05, at: 0.1 },
+    { f: 349.23, d: 0.16, type: 'triangle', gain: 0.04, at: 0.22 },
+  ],
+  // A sentinel's brass whistle: higher and shorter than Victor's alarm.
+  guardAlarm: [
+    { f: 1318.51, d: 0.1, type: 'sine', gain: 0.06 },
+    { f: 1760, d: 0.14, type: 'sine', gain: 0.05, at: 0.1 },
+    { f: 1318.51, d: 0.16, type: 'sine', gain: 0.045, at: 0.26 },
+  ],
+  // Chapter III cues.
+  switch: [
+    { f: 392, d: 0.06, type: 'square', gain: 0.05 },
+    { f: 523.25, d: 0.1, type: 'triangle', gain: 0.05, at: 0.05 },
+  ],
+  power: [
+    { f: 82.41, d: 0.5, type: 'sawtooth', gain: 0.045 },
+    { f: 61.74, d: 0.6, type: 'triangle', gain: 0.05, at: 0.1 },
+    { f: 196, d: 0.3, type: 'triangle', gain: 0.03, at: 0.36 },
+  ],
+  // A low, wet roar for a failed experiment; the Abomination is lower still.
+  experimentAlarm: [
+    { f: 98, d: 0.26, type: 'sawtooth', gain: 0.06 },
+    { f: 73.42, d: 0.34, type: 'sawtooth', gain: 0.05, at: 0.14 },
+    { f: 146.83, d: 0.2, type: 'triangle', gain: 0.04, at: 0.3 },
+  ],
+  // Chapter IV: a gust that rises and falls away.
+  storm: [
+    { f: 65.41, d: 0.55, type: 'sawtooth', gain: 0.04 },
+    { f: 98, d: 0.7, type: 'triangle', gain: 0.035, at: 0.1 },
+    { f: 392, d: 0.5, type: 'sine', gain: 0.018, at: 0.2 },
+  ],
+};
+
+/** Quiet looping bed under a chapter: synthesised, no files, no network. */
+const AMBIENCE = {
+  cemetery: [
+    { f: 55, type: 'sine', level: 0.1 },
+    { f: 82.41, type: 'triangle', level: 0.045 },
+    { f: 110, type: 'sine', level: 0.03 },
+  ],
+  // Industrial hum: mains rumble plus a thin generator whine.
+  laboratory: [
+    { f: 50, type: 'sine', level: 0.09 },
+    { f: 100, type: 'triangle', level: 0.03 },
+    { f: 150.5, type: 'sine', level: 0.018 },
+  ],
+  // Wind over ice: a very low bed with a thin, detuned whistle.
+  arctic: [
+    { f: 41.2, type: 'sine', level: 0.09 },
+    { f: 61.74, type: 'triangle', level: 0.035 },
+    { f: 329.63, type: 'sine', level: 0.009 },
+  ],
 };
 
 export class AudioBus {
@@ -60,6 +124,8 @@ export class AudioBus {
     this.supported =
       typeof window !== 'undefined' &&
       Boolean(window.AudioContext || window.webkitAudioContext);
+    this.ambience = null;
+    this.ambienceKind = null;
   }
 
   /** Must be called from a user gesture before the first sound plays. */
@@ -83,6 +149,63 @@ export class AudioBus {
 
   setEnabled(enabled) {
     this.enabled = Boolean(enabled);
+    if (!this.enabled) this.stopAmbience();
+  }
+
+  /**
+   * A very quiet drone for the cemetery. It reuses the same master gain, so
+   * the sound toggle mutes it with everything else, and it fades rather than
+   * cutting so a stage change never clicks.
+   */
+  setAmbience(kind = null) {
+    const wanted = AMBIENCE[kind] ? kind : null;
+    if (wanted === this.ambienceKind) return;
+    this.ambienceKind = wanted;
+    this.stopAmbience();
+
+    if (!wanted || !this.enabled) return;
+    const context = this.unlock();
+    if (!context) return;
+
+    const gain = context.createGain();
+    gain.gain.value = 0.0001;
+    gain.connect(this.master);
+
+    const oscillators = AMBIENCE[wanted].map(({ f, type, level }) => {
+      const oscillator = context.createOscillator();
+      const voice = context.createGain();
+      oscillator.type = type;
+      oscillator.frequency.value = f;
+      voice.gain.value = level;
+      oscillator.connect(voice);
+      voice.connect(gain);
+      oscillator.start();
+      return oscillator;
+    });
+
+    gain.gain.setTargetAtTime(0.05, context.currentTime, 1.5);
+    this.ambience = { gain, oscillators, context };
+  }
+
+  stopAmbience() {
+    const ambience = this.ambience;
+    this.ambience = null;
+    if (!ambience) return;
+
+    const { gain, oscillators, context } = ambience;
+    const now = context.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0.0001, now, 0.35);
+    window.setTimeout(() => {
+      oscillators.forEach((oscillator) => {
+        try {
+          oscillator.stop();
+        } catch {
+          // Already stopped: nothing to do.
+        }
+      });
+      gain.disconnect();
+    }, 1800);
   }
 
   play(name) {
@@ -116,6 +239,7 @@ export class AudioBus {
   }
 
   destroy() {
+    this.stopAmbience();
     this.context?.close().catch(() => {});
     this.context = null;
     this.master = null;

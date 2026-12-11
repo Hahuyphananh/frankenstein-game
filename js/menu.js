@@ -22,6 +22,12 @@ export class MenuView {
     this.playButton = byId('btn-play');
     this.difficultyChip = byId('stage-difficulty');
     this.stageProgress = byId('stage-progress');
+    this.stageRelics = byId('stage-relics');
+    this.chapterOverlay = byId('stage-chapter');
+    this.chapterNumber = byId('stage-chapter-number');
+    this.chapterTitle = byId('stage-chapter-title');
+    this.chapterCopy = byId('stage-chapter-copy');
+    this.chapterStage = byId('stage-chapter-stage');
     this.radios = [...document.querySelectorAll('input[name="difficulty"]')];
     this.hudLabel = byId('hud-mode-label');
     this.hudTitle = byId('stage-title');
@@ -36,6 +42,12 @@ export class MenuView {
     this.resultStats = byId('result-stats');
     this.resultTime = byId('result-time');
     this.resultRecord = byId('result-record');
+    this.resultReward = byId('result-reward');
+    this.resultAchievements = byId('result-achievements');
+    this.resultCampaignStats = byId('result-campaign-stats');
+    this.resultCampaignTime = byId('result-campaign-time');
+    this.resultCampaignDifficulty = byId('result-campaign-difficulty');
+    this.resultCampaignXp = byId('result-campaign-xp');
     this.pauseOverlay = byId('stage-pause');
     this.pauseCopy = byId('pause-copy');
     this.resumeButton = byId('btn-resume');
@@ -51,6 +63,29 @@ export class MenuView {
     this.countdownOverlay = byId('stage-countdown');
     this.countdownValue = byId('stage-countdown-value');
     this.countdownCopy = byId('stage-countdown-copy');
+    this.threatElement = byId('stage-threat');
+    this.threatValue = byId('stage-threat-value');
+    this.alertElement = byId('stage-alert');
+    this.alertTitle = byId('stage-alert-title');
+    this.alertCopy = byId('stage-alert-copy');
+    this.tutorialElement = byId('stage-tutorial');
+    this.tutorialStep = byId('tutorial-step');
+    this.tutorialTitle = byId('tutorial-title');
+    this.tutorialCopy = byId('tutorial-copy');
+    this.tutorialSkip = byId('btn-tutorial-skip');
+    this.dashButtons = [...document.querySelectorAll('[data-touch-dash]')];
+    this.touchDashState = document.getElementById('touch-dash-state');
+    this.difficultyNote = byId('menu-difficulty-note');
+    this.storyDialog = byId('story-dialog');
+    this.howtoDialog = byId('howto-dialog');
+    this.settingsDialog = byId('settings-dialog');
+    this.settingsStatus = byId('settings-status');
+    this.nameTitle = byId('name-title');
+    this.nameCopy = byId('name-copy');
+    this.nameSubmit = byId('btn-name-submit');
+    this.alertTimer = 0;
+    this.threatKey = '';
+    this.activeTip = null;
     this.timerElement = byId('stage-timer');
     this.timerValue = byId('stage-timer-value');
     this.timerRecord = byId('stage-timer-record');
@@ -101,6 +136,8 @@ export class MenuView {
       handlers.onNameSubmit?.(this.nameInput.value);
     });
     byId('btn-cancel-name').addEventListener('click', () => this.nameDialog.close());
+    // Escape (or any other native close) must still resolve a held run.
+    this.nameDialog.addEventListener('close', () => handlers.onCancelName?.());
     this.nameDialog.addEventListener('click', (event) => {
       if (event.target === this.nameDialog) this.nameDialog.close();
     });
@@ -110,6 +147,38 @@ export class MenuView {
         if (radio.checked) handlers.onDifficulty?.(radio.value);
       });
     });
+
+    byId('btn-story').addEventListener('click', () => this.showStory());
+    byId('btn-howto').addEventListener('click', () => this.showHowTo());
+    byId('btn-settings').addEventListener('click', () => this.showSettings());
+    byId('btn-close-story').addEventListener('click', () => this.storyDialog.close());
+    byId('btn-close-story-2').addEventListener('click', () => this.storyDialog.close());
+    byId('btn-close-howto').addEventListener('click', () => this.howtoDialog.close());
+    byId('btn-close-howto-2').addEventListener('click', () => this.howtoDialog.close());
+    byId('btn-close-settings').addEventListener('click', () => this.settingsDialog.close());
+    byId('btn-close-settings-2').addEventListener('click', () => this.settingsDialog.close());
+    byId('btn-story-play').addEventListener('click', () => {
+      this.storyDialog.close();
+      handlers.onPlay?.();
+    });
+    byId('btn-replay-tutorial').addEventListener('click', () => {
+      handlers.onReplayTutorial?.();
+      this.howtoDialog.close();
+    });
+    // Keep the settings dialog open so its status line confirms the choice.
+    byId('btn-settings-tutorial').addEventListener('click', () => {
+      handlers.onReplayTutorial?.();
+    });
+    byId('btn-settings-privacy').addEventListener('click', () => {
+      this.settingsDialog.close();
+      handlers.onPrivacy?.();
+    });
+    for (const dialog of [this.storyDialog, this.howtoDialog, this.settingsDialog]) {
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+    }
+    this.tutorialSkip.addEventListener('click', () => handlers.onTutorialSkip?.());
 
     this.soundButtons.forEach((button) => {
       button.addEventListener('click', () => handlers.onSound?.());
@@ -129,12 +198,168 @@ export class MenuView {
     this.setSound(settings.sound);
   }
 
-  showNamePrompt() {
-    this.nameInput.value = '';
+  /** Only shown when a completed campaign needs a name for its record. */
+  showNamePrompt({
+    title = 'Signer votre record',
+    copy = 'Votre campagne est terminée. Ce nom signera le temps enregistré, et restera sur cet appareil.',
+    submit = 'Enregistrer',
+    value = '',
+  } = {}) {
+    this.nameTitle.textContent = title;
+    this.nameCopy.textContent = copy;
+    this.nameSubmit.textContent = submit;
+    this.nameInput.value = value ?? '';
     this.nameError.textContent = '';
     this.nameError.hidden = true;
     if (!this.nameDialog.open) this.nameDialog.showModal();
     window.requestAnimationFrame(() => this.nameInput.focus({ preventScroll: true }));
+  }
+
+  showStory() {
+    if (!this.storyDialog.open) this.storyDialog.showModal();
+  }
+
+  showHowTo() {
+    if (!this.howtoDialog.open) this.howtoDialog.showModal();
+  }
+
+  showSettings() {
+    this.settingsStatus.textContent = '';
+    if (!this.settingsDialog.open) this.settingsDialog.showModal();
+  }
+
+  setSettingsStatus(message) {
+    this.settingsStatus.textContent = message;
+  }
+
+  /**
+   * Victor's perception, stated plainly: patrolling, searching your last
+   * known tile, or locked on. The lamp colour and the label carry the state.
+   */
+  setThreat({ state = 'patrol', remaining = 0 } = {}) {
+    const key = `${state}|${Math.ceil(remaining)}`;
+    if (key === this.threatKey) return;
+    this.threatKey = key;
+
+    const copy = {
+      hunt: 'Vous traque',
+      search: 'Vous cherche',
+      patrol: 'Patrouille',
+    }[state] ?? 'Patrouille';
+    this.threatElement.dataset.state = state;
+    this.threatValue.textContent = copy;
+    this.threatElement.setAttribute(
+      'aria-label',
+      state === 'hunt'
+        ? 'Victor vous a repéré et vous traque.'
+        : state === 'search'
+          ? `Victor cherche votre dernière position connue pendant ${Math.ceil(remaining)} secondes.`
+          : 'Victor patrouille le village.',
+    );
+  }
+
+  /**
+   * One-line feedback beat that fades on its own. It borrows the tutorial's
+   * slot, so the two can never cover each other on a small screen.
+   */
+  showAlert({ title = '', copy = '', tone = 'danger', duration = 2600 } = {}) {
+    this.tutorialElement.hidden = true;
+    this.alertTitle.textContent = title;
+    this.alertCopy.textContent = copy;
+    this.alertElement.dataset.tone = tone;
+    this.alertElement.hidden = false;
+    this.alertElement.classList.remove('is-in');
+    // Restart the entrance animation when two alerts land in a row.
+    void this.alertElement.offsetWidth;
+    this.alertElement.classList.add('is-in');
+    this.placeFeedbackSlot();
+
+    window.clearTimeout(this.alertTimer);
+    this.alertTimer = window.setTimeout(() => {
+      this.alertElement.hidden = true;
+      this.alertElement.classList.remove('is-in');
+      this.renderTutorialTip();
+    }, duration);
+  }
+
+  hideAlert() {
+    window.clearTimeout(this.alertTimer);
+    this.alertElement.hidden = true;
+    this.renderTutorialTip();
+  }
+
+  /** Progressive onboarding tip; null hides the card. */
+  setTutorialTip(tip = null) {
+    this.activeTip = tip ?? null;
+    // An alert in progress owns the slot; the tip comes back when it fades.
+    if (!this.alertElement.hidden) return;
+    this.renderTutorialTip();
+  }
+
+  renderTutorialTip() {
+    const tip = this.activeTip;
+    if (!tip) {
+      this.tutorialElement.hidden = true;
+      return;
+    }
+    this.tutorialStep.textContent = `${tip.index} / ${tip.total}`;
+    this.tutorialTitle.textContent = tip.title;
+    this.tutorialCopy.textContent = tip.copy;
+    if (this.tutorialElement.hidden) {
+      this.tutorialElement.hidden = false;
+      this.tutorialElement.classList.remove('is-in');
+      void this.tutorialElement.offsetWidth;
+      this.tutorialElement.classList.add('is-in');
+    }
+    this.placeFeedbackSlot();
+  }
+
+  /**
+   * Put the feedback card in the band the HUD leaves free, so it never covers
+   * the HUD it explains and stays on screen on every viewport. On phones the
+   * card is compact (title + Passer) and uses the same band.
+   */
+  placeFeedbackSlot() {
+    const element = !this.alertElement.hidden
+      ? this.alertElement
+      : !this.tutorialElement.hidden
+        ? this.tutorialElement
+        : null;
+    if (!element) return;
+
+    const height = element.offsetHeight;
+    const hudBottom = this.hud?.getBoundingClientRect().bottom ?? 0;
+    const maxTop = Math.max(8, window.innerHeight - height - 8);
+    const top = Math.min(Math.max(8, Math.round(hudBottom + 10)), maxTop);
+
+    element.style.top = `${top}px`;
+    element.style.bottom = 'auto';
+  }
+
+  /** The touch dash button mirrors the keyboard's Ruée state. */
+  setDashState({ ready = true, remaining = 0, dashing = false } = {}) {
+    const state = dashing ? 'active' : ready ? 'ready' : 'cooling';
+    if (this.dashState === state && this.dashRemaining === Math.ceil(remaining)) return;
+    this.dashState = state;
+    this.dashRemaining = Math.ceil(remaining);
+
+    const label = dashing ? 'Ruée !' : ready ? 'Prête' : `${Math.ceil(remaining)} s`;
+    if (this.touchDashState) this.touchDashState.textContent = label;
+    for (const button of this.dashButtons) {
+      button.dataset.state = state;
+      button.setAttribute('aria-disabled', String(state === 'cooling'));
+      button.setAttribute('aria-label', `Déclencher la ruée (${label.toLowerCase()})`);
+    }
+  }
+
+  /** The record line can arrive after the result card (deferred name). */
+  setResultRecord(record = null) {
+    this.resultRecord.hidden = !record?.entry;
+    this.resultRecord.textContent = record?.entry
+      ? record.isBest
+        ? 'Nouveau record sur cette difficulté.'
+        : `${record.rank}e temps sur cette difficulté.`
+      : '';
   }
 
   hideNamePrompt() {
@@ -155,21 +380,61 @@ export class MenuView {
     const total = campaign?.total ?? 1;
     const index = Math.min(total, (campaign?.index ?? 0) + 1);
     const stageTitle = campaign?.stage?.title ?? '';
+    const chapter = campaign?.chapter ?? null;
+    const objective = campaign?.stage?.objective ?? null;
+    const objectiveTitle = objective?.title ?? '';
 
-    this.hudLabel.textContent =
-      total > 1 ? `Frankenstein · nuit · Étape ${index}/${total}` : 'Frankenstein · nuit';
-    this.hudTitle.textContent = `Atteindre ${protectedName}`;
-    this.hudObjective.textContent =
-      total > 1
+    this.hudLabel.textContent = total > 1
+      ? `Frankenstein · ${chapter?.label ?? 'nuit'} · Étape ${index}/${total}`
+      : 'Frankenstein · nuit';
+    this.hudTitle.textContent = objective ? objectiveTitle : `Atteindre ${protectedName}`;
+    this.hudObjective.textContent = objective
+      ? campaign?.objectiveCopy ?? objective.copy
+      : total > 1
         ? `Étape ${index} sur ${total}${stageTitle ? ` · ${stageTitle}` : ''}. Vous êtes la Créature : rejoignez ${protectedName} sans être touché par Victor, qui change de pouvoir toutes les ${fr(phase)} secondes environ.`
         : `Vous êtes la Créature. Rejoignez ${protectedName} sans être touché par Victor, qui change de pouvoir toutes les ${fr(phase)} secondes environ, sans pause.`;
-    this.stageProgress.textContent = `Étape ${index}/${total}`;
+    this.stageProgress.textContent = chapter
+      ? `Chapitre ${chapter.number} · ${index}/${total}`
+      : `Étape ${index}/${total}`;
     this.stageProgress.hidden = total <= 1;
-    this.pauseCopy.textContent = `La partie est en pause. ${protectedName} vous attend dans les ruelles.`;
+    this.setRelics(campaign?.objective ?? null);
+    this.pauseCopy.textContent = objective
+      ? 'La partie est en pause. Victor vous cherche ; l’objectif vous attend.'
+      : `La partie est en pause. ${protectedName} vous attend dans les ruelles.`;
     this.stageMoveHint.innerHTML =
       '<span class="stage-bar__keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>ou les flèches pour déplacer la Créature</span><span class="stage-bar__keys"><kbd>Espace</kbd></span><span>ruée</span>';
     this.powerElement.hidden = false;
     this.victorElement.hidden = false;
+  }
+
+  /** Relic counter beside the stage chip; hidden on village hunts. */
+  setRelics(objective = null) {
+    const visible = Boolean(objective && objective.totalRelics > 0 && !objective.complete);
+    this.stageRelics.hidden = !visible;
+    if (!visible) return;
+    this.stageRelics.textContent = `${objective.relicPlural ?? 'Reliques'} ${objective.collected}/${objective.totalRelics}`;
+  }
+
+  /** Swap the objective line after a relic was taken or a door opened. */
+  setObjective(text = '') {
+    if (!text || this.hudObjective.textContent === text) return;
+    this.hudObjective.textContent = text;
+  }
+
+  /** Title card shown during the countdown at the start of a chapter. */
+  showChapterIntro({ chapter = null, stage = null, index = 0, total = 1 } = {}) {
+    this.chapterNumber.textContent = `Chapitre ${chapter?.number ?? 'I'}`;
+    this.chapterTitle.textContent = chapter?.label ?? 'Le Village';
+    this.chapterCopy.textContent = chapter?.intro ?? '';
+    this.chapterStage.textContent = `Étape ${index + 1} sur ${total}${stage?.title ? ` · ${stage.title}` : ''}`;
+    this.chapterOverlay.hidden = false;
+    this.chapterOverlay.classList.remove('is-in');
+    void this.chapterOverlay.offsetWidth;
+    this.chapterOverlay.classList.add('is-in');
+  }
+
+  hideChapterIntro() {
+    this.chapterOverlay.hidden = true;
   }
 
   setDifficulty(id) {
@@ -177,6 +442,8 @@ export class MenuView {
     if (!difficulty) return;
     this.difficultyChip.textContent = difficulty.label;
     this.difficultyChip.dataset.level = difficulty.id;
+    this.difficultyNote.textContent = difficulty.hint;
+    this.difficultyNote.dataset.level = difficulty.id;
   }
 
   setRunTime(elapsedMs = 0, bestTimeMs = null) {
@@ -327,6 +594,13 @@ export class MenuView {
     record = null,
     mapLabel = '',
     stage = null,
+    chapter = null,
+    nextChapter = null,
+    chapterCompleted = false,
+    campaignTimeMs = null,
+    campaignFinal = false,
+    campaignStats = null,
+    rewards = null,
     nextTargetName = '',
   } = {}) {
     const lost = outcome === 'lost';
@@ -349,12 +623,55 @@ export class MenuView {
       this.resultEpilogue.hidden = true;
     }
 
-    // A campaign win between hunts is a checkpoint, not the end of the run.
+    // A win between hunts is a checkpoint, not the end of the campaign.
     const intermediate = outcome === 'won' && Boolean(stage) && !stage.isFinal;
     if (intermediate) {
-      this.resultLabel.textContent = `Étape ${stage.index}/${stage.total} réussie`;
+      this.resultLabel.textContent = stage.isChapterFinal
+        ? `Chapitre ${chapter?.number ?? ''} terminé`
+        : `Étape ${stage.index}/${stage.total} réussie`;
     } else if (outcome === 'won' && stage?.isFinal) {
       this.resultLabel.textContent = 'Campagne terminée';
+    }
+
+    const chapterWin = outcome === 'won' && Boolean(stage?.isChapterFinal) && Boolean(chapter);
+    const xpGained = Number.isFinite(rewards?.xpGained) ? rewards.xpGained : 0;
+    this.resultReward.hidden = !chapterWin;
+    this.resultReward.textContent = chapterWin
+      ? [
+          campaignFinal
+            ? `Campagne terminée · ${campaignStats?.chapters ?? 4} chapitres · ${campaignStats?.stages ?? 12} étapes`
+            : chapterCompleted
+              ? `Chapitre ${chapter.number} validé · ${chapter.label}. Votre progression est enregistrée.`
+              : `Chapitre ${chapter.number} validé · ${chapter.label}.`,
+          xpGained > 0 ? `+${xpGained} XP` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '';
+
+    const unlocked = Array.isArray(rewards?.newAchievements)
+      ? rewards.newAchievements
+      : [];
+    this.resultAchievements.hidden = unlocked.length === 0;
+    this.resultAchievements.replaceChildren();
+    for (const achievement of unlocked) {
+      const item = document.createElement('li');
+      item.className = 'result-achievements__item';
+      item.textContent = `Succès · ${achievement.label}`;
+      this.resultAchievements.append(item);
+    }
+
+    const showCampaign = Boolean(campaignFinal && campaignStats);
+    this.resultCampaignStats.hidden = !showCampaign;
+    if (showCampaign) {
+      const total = Number.isFinite(campaignStats.totalTimeMs)
+        ? formatRunTime(campaignStats.totalTimeMs)
+        : formatRunTime(campaignTimeMs ?? 0);
+      this.resultCampaignTime.textContent = total;
+      this.resultCampaignDifficulty.textContent = campaignStats.difficulty ?? 'Normal';
+      this.resultCampaignXp.textContent = String(
+        rewards?.totalXp ?? campaignStats.xp ?? 0,
+      );
     }
 
     const hasTime = Number.isFinite(timeMs) && timeMs >= 0;
@@ -362,18 +679,26 @@ export class MenuView {
     this.resultTime.textContent = hasTime
       ? `${formatRunTime(timeMs)}${mapLabel ? ` · ${mapLabel}` : ''}`
       : '';
-    this.resultRecord.hidden = !record?.entry;
-    this.resultRecord.textContent = record?.entry
-      ? record.isBest
-        ? 'Nouveau record sur cette difficulté.'
-        : `${record.rank}e temps sur cette difficulté.`
-      : '';
+    this.setResultRecord(record);
 
-    this.playAgainButton.textContent = intermediate
-      ? nextTargetName
-        ? `Étape suivante · ${nextTargetName}`
-        : 'Étape suivante'
-      : 'Recommencer';
+    const nextChapterLabel = nextChapter?.number
+      ? `Chapitre ${nextChapter.number} · ${nextChapter.label}`
+      : '';
+    const stageLabel = stage?.total > 1 ? `Étape ${stage.index}/${stage.total}` : '';
+    this.playAgainButton.textContent = campaignFinal
+      ? 'Rejouer la campagne'
+      : intermediate
+        ? nextChapter && nextChapter.id !== chapter?.id
+          ? nextChapterLabel
+          : nextTargetName
+            ? `Étape suivante · ${nextTargetName}`
+            : stageLabel
+              ? `Étape suivante · ${stageLabel}`
+              : 'Étape suivante'
+        : 'Recommencer';
+    this.playAgainButton.dataset.campaignTime = Number.isFinite(campaignTimeMs)
+      ? String(campaignTimeMs)
+      : '';
     this.stageResult.hidden = false;
     window.requestAnimationFrame(() => this.playAgainButton.focus({ preventScroll: true }));
   }
@@ -383,24 +708,36 @@ export class MenuView {
     this.leaderboardSource.textContent = 'Records enregistrés sur cet appareil.';
     this.leaderboardGroups.replaceChildren();
 
+    // Records are scoped to a chapter, so a village time never competes with a
+    // cemetery time. Old entries have no chapterId and belong to the village.
+    const boards = [
+      { id: 'village', label: 'Le Village' },
+      { id: 'cemetery', label: 'Le Cimetière' },
+      { id: 'laboratory', label: 'Le Laboratoire' },
+      { id: 'arctic', label: 'L’Arctique' },
+    ];
+    let groups = 0;
+
     for (const difficulty of DIFFICULTY_ORDER) {
-      const entries = safeRuns
-        .filter((entry) => entry?.difficulty === difficulty)
-        .slice(0, 5);
-      const group = document.createElement('section');
-      group.className = 'leaderboard__group';
-      group.dataset.level = difficulty;
+      for (const board of boards) {
+        const entries = safeRuns
+          .filter(
+            (entry) =>
+              entry?.difficulty === difficulty &&
+              (entry?.chapterId ?? 'village') === board.id,
+          )
+          .slice(0, 5);
+        if (!entries.length) continue;
+        groups += 1;
+        const group = document.createElement('section');
+        group.className = 'leaderboard__group';
+        group.dataset.level = difficulty;
+        group.dataset.chapter = board.id;
 
-      const heading = document.createElement('h3');
-      heading.textContent = DIFFICULTIES[difficulty]?.label ?? difficulty;
-      group.append(heading);
+        const heading = document.createElement('h3');
+        heading.textContent = `${DIFFICULTIES[difficulty]?.label ?? difficulty} · ${board.label}`;
+        group.append(heading);
 
-      if (!entries.length) {
-        const empty = document.createElement('p');
-        empty.className = 'leaderboard__empty';
-        empty.textContent = 'Aucun temps enregistré.';
-        group.append(empty);
-      } else {
         const list = document.createElement('ol');
         list.className = 'leaderboard__list';
         entries.forEach((entry, index) => {
@@ -427,9 +764,15 @@ export class MenuView {
           list.append(item);
         });
         group.append(list);
+        this.leaderboardGroups.append(group);
       }
+    }
 
-      this.leaderboardGroups.append(group);
+    if (!groups) {
+      const empty = document.createElement('p');
+      empty.className = 'leaderboard__empty';
+      empty.textContent = 'Aucun temps enregistré. Terminez un chapitre pour ouvrir le tableau.';
+      this.leaderboardGroups.append(empty);
     }
 
     if (!this.leaderboardDialog.open) this.leaderboardDialog.showModal();
@@ -450,14 +793,17 @@ export class MenuView {
    * board and causes a jump.
    */
   stageInsets() {
-    // Desktops keep the fixed insets the full-width HUD was designed around;
-    // the measured chrome is only needed where the controls take space.
-    if (!window.matchMedia('(hover: none) and (pointer: coarse)').matches) return null;
+    this.placeFeedbackSlot();
 
-    const hud = this.hud?.getBoundingClientRect();
     // The inset is measured from the viewport top, so use the HUD's bottom
-    // edge, not its height (the shell already offsets it).
+    // edge, not its height (the shell already offsets it). Every device gets
+    // that measurement, so a tall HUD can never sit over the maze.
+    const hud = this.hud?.getBoundingClientRect();
     const insets = { top: hud ? Math.round(hud.bottom) : null };
+
+    // Desktops keep the rest of the fixed insets the HUD was designed around;
+    // the measured chrome is only needed where the controls take space.
+    if (!window.matchMedia('(hover: none) and (pointer: coarse)').matches) return insets;
 
     const cluster = this.touchControls;
     if (!cluster || cluster.hidden || getComputedStyle(cluster).display === 'none') {
@@ -516,6 +862,12 @@ export class MenuView {
   }
 
   isDialogOpen() {
-    return this.leaderboardDialog.open || this.nameDialog.open;
+    return (
+      this.leaderboardDialog.open ||
+      this.nameDialog.open ||
+      this.storyDialog.open ||
+      this.howtoDialog.open ||
+      this.settingsDialog.open
+    );
   }
 }

@@ -1,9 +1,12 @@
 import { Camera } from './camera.js';
 import { FINISH_TIMING, VICTOR_POWERS } from './config.js';
-import { TILE } from './maze.js';
+import { TILE, isWalkableTile } from './maze.js';
 import {
+  drawAbomination,
   drawCreature,
   drawElizabeth,
+  drawExperiment,
+  drawGuard,
   drawHenry,
   drawVictor,
   drawWilliam,
@@ -102,6 +105,10 @@ export class StageRenderer {
     this.player = null;
     this.creature = null;
     this.story = null;
+    this.theme = 'village';
+    this.objective = null;
+    this.guards = [];
+    this.storySealed = false;
     this.playerFacing = 'down';
     this.creatureFacing = 'down';
     this.elizabethFacing = 'down';
@@ -171,9 +178,43 @@ export class StageRenderer {
     if (screen !== 'menu' && screen !== 'stage') return;
     if (this.screen === screen) return;
     this.screen = screen;
+    // The menu shows the village backdrop; a cemetery theme is set again by
+    // the game as soon as the next stage is built.
+    if (screen === 'menu') this.theme = 'village';
     this.computeCamera();
     this.buildFloorLayer();
     this.buildWallLayer();
+  }
+
+  /** 'village', 'cemetery', 'laboratory' or 'arctic'. Rebuilds the layers. */
+  setTheme(theme) {
+    const next =
+      theme === 'cemetery'
+        ? 'cemetery'
+        : theme === 'laboratory'
+          ? 'laboratory'
+          : theme === 'arctic'
+            ? 'arctic'
+            : 'village';
+    if (next === this.theme) return;
+    this.theme = next;
+    this.buildBackdrop();
+    this.buildFloorLayer();
+    this.buildWallLayer();
+  }
+
+  /** Chapter II objective markers: relics, doors, mist and crypt mouths. */
+  setObjective(objective) {
+    this.objective = objective ?? null;
+  }
+
+  setStorySealed(sealed) {
+    this.storySealed = Boolean(sealed);
+  }
+
+  /** Patrol enemies for the current stage; the renderer only reads them. */
+  setGuards(guards) {
+    this.guards = Array.isArray(guards) ? guards : [];
   }
 
   /** Rebuild terrain after a dash breaks a wall. */
@@ -248,6 +289,121 @@ export class StageRenderer {
     this.flash = Math.max(this.flash, 0.18);
   }
 
+  /** Cold red pulse the moment Victor locks onto the Creature's tile. */
+  detectEffect(x, y) {
+    this.effects.push({ x, y, life: 0, ttl: 0.55, kind: 'detect', sparks: [] });
+    this.flash = Math.max(this.flash, 0.1);
+  }
+
+  /** Warm shout ring where a sentinel raises the alarm. */
+  guardAlertEffect(x, y) {
+    this.effects.push({ x, y, life: 0, ttl: 0.6, kind: 'guard', sparks: [] });
+    this.flash = Math.max(this.flash, 0.12);
+  }
+
+  /** Green ring on the console when a laboratory lever is thrown. */
+  switchEffect(tile) {
+    this.effects.push({
+      x: tile.col + 0.5,
+      y: tile.row + 0.5,
+      life: 0,
+      ttl: 0.5,
+      kind: 'switch',
+      sparks: [],
+    });
+    this.flash = Math.max(this.flash, 0.1);
+  }
+
+  /** The plant goes dark: one cold pulse from the Creature's tile. */
+  powerEffect() {
+    const x = this.creature?.x ?? this.maze.columns / 2;
+    const y = this.creature?.y ?? this.maze.rows / 2;
+    this.effects.push({ x, y, life: 0, ttl: 0.9, kind: 'power', sparks: [] });
+    this.flash = Math.max(this.flash, 0.26);
+  }
+
+  /** A red burst when the Abomination leaves its tank. */
+  bossWakeEffect(x, y) {
+    const sparks = Array.from({ length: 18 }, (_, index) => {
+      const angle = (index / 18) * TAU + Math.random() * 0.4;
+      const speed = 0.8 + Math.random() * 2.2;
+      return {
+        x: 0,
+        y: 0,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 0.4,
+        size: 1 + Math.floor(Math.random() * 3),
+      };
+    });
+    this.effects.push({ x, y, life: 0, ttl: 0.85, kind: 'wake', sparks });
+    this.flash = Math.max(this.flash, 0.34);
+  }
+
+  /** Amber ring under the Creature as its Ruée starts. */
+  dashEffect(x, y) {
+    this.effects.push({ x, y, life: 0, ttl: 0.36, kind: 'dash', sparks: [] });
+  }
+
+  /** Gold burst where a relic was taken. */
+  relicEffect(tile) {
+    const sparks = Array.from({ length: 12 }, (_, index) => {
+      const angle = (index / 12) * TAU + Math.random() * 0.4;
+      const speed = 0.6 + Math.random() * 1.6;
+      return {
+        x: 0,
+        y: 0,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 0.6,
+        size: 1 + Math.floor(Math.random() * 2),
+      };
+    });
+    this.effects.push({
+      x: tile.col + 0.5,
+      y: tile.row + 0.5,
+      life: 0,
+      ttl: 0.55,
+      kind: 'relic',
+      sparks,
+    });
+    this.flash = Math.max(this.flash, 0.12);
+  }
+
+  /** Cold rings along the crypt door as its bars sink into the ground. */
+  gateEffect(tiles = []) {
+    for (const tile of tiles) {
+      this.effects.push({
+        x: tile.col + 0.5,
+        y: tile.row + 0.5,
+        life: 0,
+        ttl: 0.7,
+        kind: 'gate',
+        sparks: [],
+      });
+    }
+    this.flash = Math.max(this.flash, 0.22);
+  }
+
+  /** Violet collapse at both ends of a crypt passage. */
+  cryptEffect(from, to) {
+    this.effects.push({
+      x: from.col + 0.5,
+      y: from.row + 0.5,
+      life: 0,
+      ttl: 0.5,
+      kind: 'crypt',
+      sparks: [],
+    });
+    this.effects.push({
+      x: to.col + 0.5,
+      y: to.row + 0.5,
+      life: 0,
+      ttl: 0.5,
+      kind: 'crypt',
+      sparks: [],
+    });
+    this.flash = Math.max(this.flash, 0.16);
+  }
+
   /** Stone chips and a brief flash when a dash breaks a wall. */
   wallBreakEffect(col, row) {
     const count = 20;
@@ -314,7 +470,9 @@ export class StageRenderer {
     const stage = this.screen === 'stage';
     const insets = stage
       ? {
-          top: Math.max(Math.min(120, Math.round(this.height * 0.16)), this.hudInset + 12),
+          // 150px keeps the HUD and the tutorial/alert card clear of the
+          // top rows; the card sits at 72px and is ~70px tall.
+          top: Math.max(Math.min(150, Math.round(this.height * 0.2)), this.hudInset + 12),
           right: Math.max(20, this.touchInsetRight + 12),
           // In side layout the controls sit in the margins, so the board may
           // use the full height instead of reserving room below it.
@@ -345,8 +503,29 @@ export class StageRenderer {
       this.height * 0.52,
       Math.max(this.width, this.height) * 0.82,
     );
-    gradient.addColorStop(0, '#0b1519');
-    gradient.addColorStop(0.5, '#060b0e');
+    const cemetery = this.theme === 'cemetery';
+    const laboratory = this.theme === 'laboratory';
+    const arctic = this.theme === 'arctic';
+    gradient.addColorStop(
+      0,
+      arctic
+        ? '#1b2c34'
+        : laboratory
+          ? '#0a1512'
+          : cemetery
+            ? '#0b171c'
+            : '#0b1519',
+    );
+    gradient.addColorStop(
+      0.5,
+      arctic
+        ? '#0a1419'
+        : laboratory
+          ? '#040b09'
+          : cemetery
+            ? '#050b0d'
+            : '#060b0e',
+    );
     gradient.addColorStop(1, '#020304');
     this.backdrop = gradient;
   }
@@ -361,7 +540,18 @@ export class StageRenderer {
     canvas.width = columns * cell;
     canvas.height = rows * cell;
     const ctx = canvas.getContext('2d');
-    const stones = ['#2a383c', '#334347', '#3b4d50', '#46585b', '#202d30'];
+    // The cemetery floor is packed earth and half-buried slabs: greyer and
+    // greener than the village cobbles, so the two chapters read apart fast.
+    const cemetery = this.theme === 'cemetery';
+    const laboratory = this.theme === 'laboratory';
+    const arctic = this.theme === 'arctic';
+    const stones = arctic
+      ? ['#8ea3aa', '#a5b8bd', '#b8c9cd', '#c9d8da', '#788e96']
+      : laboratory
+        ? ['#1c2a28', '#233432', '#2a3c39', '#334745', '#172320']
+        : cemetery
+          ? ['#232b2a', '#2b3331', '#333b37', '#3a423c', '#1a2020']
+          : ['#2a383c', '#334347', '#3b4d50', '#46585b', '#202d30'];
     const divisions = cell >= 30 ? 3 : 2;
     const step = cell / divisions;
 
@@ -370,7 +560,13 @@ export class StageRenderer {
         if (tile === TILE.WALL) return;
         const x = c * cell;
         const y = r * cell;
-        ctx.fillStyle = '#111b1e';
+        ctx.fillStyle = arctic
+          ? '#3b5058'
+          : laboratory
+            ? '#0a1210'
+            : cemetery
+              ? '#0c1213'
+              : '#111b1e';
         ctx.fillRect(x, y, cell, cell);
 
         for (let sy = 0; sy < divisions; sy += 1) {
@@ -382,7 +578,9 @@ export class StageRenderer {
             const sh = Math.max(1, Math.ceil(step) - 2);
             ctx.fillStyle = stones[Math.floor(pick * stones.length)];
             ctx.fillRect(sx0, sy0, sw, sh);
-            ctx.fillStyle = 'rgba(221, 234, 226, 0.1)';
+            ctx.fillStyle = arctic
+              ? 'rgba(255, 255, 255, 0.22)'
+              : 'rgba(221, 234, 226, 0.1)';
             ctx.fillRect(sx0, sy0, sw, 1);
             ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
             ctx.fillRect(sx0, sy0 + sh - 1, sw, 1);
@@ -397,6 +595,88 @@ export class StageRenderer {
             Math.max(2, Math.floor(cell * 0.24)),
             1,
           );
+        }
+
+        // Cemetery ground: moss between the slabs and a broken flagstone.
+        if (cemetery && noise(c, r, 23) > 0.62) {
+          const moss = ctx.createRadialGradient(
+            x + cell * 0.62,
+            y + cell * 0.68,
+            0,
+            x + cell * 0.62,
+            y + cell * 0.68,
+            cell * 0.45,
+          );
+          moss.addColorStop(0, 'rgba(86, 112, 78, 0.24)');
+          moss.addColorStop(1, 'rgba(86, 112, 78, 0)');
+          ctx.fillStyle = moss;
+          ctx.fillRect(x, y, cell, cell);
+        }
+        // Laboratory deck: rivets on the plate corners and a hazard stripe
+        // along a few tiles, kept faint so it never reads as a wall.
+        if (laboratory) {
+          ctx.fillStyle = 'rgba(189, 209, 199, 0.16)';
+          for (const [rx, ry] of [
+            [0.16, 0.16],
+            [0.84, 0.16],
+            [0.16, 0.84],
+            [0.84, 0.84],
+          ]) {
+            ctx.fillRect(
+              x + Math.floor(cell * rx),
+              y + Math.floor(cell * ry),
+              Math.max(1, Math.floor(cell * 0.06)),
+              Math.max(1, Math.floor(cell * 0.06)),
+            );
+          }
+          if (noise(c, r, 17) > 0.9) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(196, 158, 58, 0.13)';
+            ctx.fillRect(x + 2, y + cell * 0.74, cell - 4, Math.max(2, cell * 0.1));
+            ctx.fillStyle = 'rgba(18, 20, 16, 0.4)';
+            for (let sx = 3; sx < cell - 3; sx += 6) {
+              ctx.fillRect(x + sx, y + cell * 0.74, 3, Math.max(2, cell * 0.1));
+            }
+            ctx.restore();
+          }
+        }
+
+        // Arctic paths: wind-packed snow, a pale drift line and a little
+        // sparkle, kept faint so the ice overlays stay the loudest signal.
+        if (arctic) {
+          if (noise(c, r, 19) > 0.46) {
+            ctx.strokeStyle = 'rgba(241, 249, 250, 0.34)';
+            ctx.lineWidth = Math.max(1, cell * 0.035);
+            ctx.beginPath();
+            ctx.moveTo(x + cell * 0.12, y + cell * 0.72);
+            ctx.quadraticCurveTo(
+              x + cell * 0.48,
+              y + cell * 0.58,
+              x + cell * 0.9,
+              y + cell * 0.76,
+            );
+            ctx.stroke();
+          }
+          if (noise(c, r, 37) > 0.82) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+            ctx.fillRect(
+              x + Math.floor(cell * 0.28),
+              y + Math.floor(cell * 0.3),
+              Math.max(1, cell * 0.04),
+              Math.max(1, cell * 0.04),
+            );
+          }
+        }
+
+        if (cemetery && noise(c, r, 31) > 0.78) {
+          ctx.strokeStyle = 'rgba(8, 12, 12, 0.55)';
+          ctx.lineWidth = Math.max(1, Math.round(cell * 0.04));
+          ctx.beginPath();
+          ctx.moveTo(x + cell * 0.18, y + cell * 0.22);
+          ctx.lineTo(x + cell * 0.44, y + cell * 0.48);
+          ctx.lineTo(x + cell * 0.6, y + cell * 0.42);
+          ctx.lineTo(x + cell * 0.82, y + cell * 0.74);
+          ctx.stroke();
         }
       });
     });
@@ -423,6 +703,9 @@ export class StageRenderer {
 
     const brickW = Math.max(6, Math.floor(cell * 0.55));
     const brickH = Math.max(5, Math.floor(cell * 0.3));
+    const cemetery = this.theme === 'cemetery';
+    const laboratory = this.theme === 'laboratory';
+    const arctic = this.theme === 'arctic';
 
     tiles.forEach((row, r) => {
       row.forEach((tile, c) => {
@@ -444,7 +727,17 @@ export class StageRenderer {
             const bx2 = x + bx + offset;
             const by2 = y + by;
             const pick = noise(c * 13 + Math.floor(bx / brickW), r * 17 + Math.floor(by / brickH), 7);
-            const base = pick > 0.68 ? '#2b373d' : pick > 0.34 ? '#202b30' : '#192328';
+            const base = arctic
+              ? pick > 0.68
+                ? '#61767d'
+                : pick > 0.34
+                  ? '#4c616a'
+                  : '#3b4e56'
+              : pick > 0.68
+                ? '#2b373d'
+                : pick > 0.34
+                  ? '#202b30'
+                  : '#192328';
             const width = Math.max(3, brickW - 2);
             const height = Math.max(3, brickH - 2);
 
@@ -465,8 +758,41 @@ export class StageRenderer {
           }
         }
 
+        if (arctic) {
+          // Snow sits on every wall top and spills over the street edge.
+          if (!isWall(c, r - 1)) {
+            ctx.fillStyle = 'rgba(236, 246, 248, 0.78)';
+            ctx.fillRect(x, y, cell, Math.max(2, Math.floor(cell * 0.13)));
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.beginPath();
+            ctx.ellipse(
+              x + cell * 0.35,
+              y + cell * 0.1,
+              cell * 0.26,
+              cell * 0.1,
+              0,
+              0,
+              TAU,
+            );
+            ctx.fill();
+          }
+          if (!isWall(c, r + 1)) {
+            ctx.strokeStyle = 'rgba(218, 238, 242, 0.55)';
+            ctx.lineWidth = Math.max(1, cell * 0.035);
+            for (let icicle = 1; icicle <= 3; icicle += 1) {
+              const ix = x + cell * (icicle / 4);
+              ctx.beginPath();
+              ctx.moveTo(ix, y + cell * 0.96);
+              ctx.lineTo(ix + cell * 0.03, y + cell * (1.08 + (icicle % 2) * 0.08));
+              ctx.stroke();
+            }
+          }
+        }
+
         if (!isWall(c, r - 1)) {
-          ctx.fillStyle = 'rgba(190, 211, 207, 0.46)';
+          ctx.fillStyle = arctic
+            ? 'rgba(241, 250, 251, 0.6)'
+            : 'rgba(190, 211, 207, 0.46)';
           ctx.fillRect(x, y, cell, Math.max(2, Math.floor(cell * 0.07)));
           ctx.fillStyle = 'rgba(190, 211, 207, 0.16)';
           ctx.fillRect(x, y + 2, cell, Math.max(1, Math.floor(cell * 0.06)));
@@ -500,11 +826,784 @@ export class StageRenderer {
           ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1);
         }
 
+        if (cemetery) this.drawCemeteryMonument(ctx, { c, r, x, y, cell, isWall });
+        if (laboratory) {
+          this.drawLaboratoryFixture(ctx, { c, r, x, y, cell, isWall });
+        }
+        if (arctic) {
+          this.drawArcticFixture(ctx, { c, r, x, y, cell, isWall });
+        }
+
         ctx.restore();
       });
     });
 
     this.wallLayer = { canvas, pad };
+  }
+
+  /**
+   * Baked cemetery props, drawn inside the wall cell's clip: gravestones,
+   * crosses, dead trees and short iron fences. They only appear on walls that
+   * touch a street, so decoration never hides where the Creature can walk.
+   */
+  drawCemeteryMonument(ctx, { c, r, x, y, cell, isWall }) {
+    const facesStreet =
+      !isWall(c - 1, r) || !isWall(c + 1, r) || !isWall(c, r - 1) || !isWall(c, r + 1);
+    if (!facesStreet) return;
+
+    const pick = noise(c * 29 + 7, r * 23 + 3, 41);
+    const stone = '#3d4643';
+    const edge = 'rgba(206, 220, 210, 0.22)';
+    const baseY = y + cell * 0.9;
+    ctx.save();
+    ctx.globalAlpha = 0.92;
+
+    if (pick > 0.86) {
+      // Dead tree: a leaning trunk with two bare forks.
+      ctx.strokeStyle = 'rgba(9, 13, 13, 0.9)';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1.5, cell * 0.09);
+      ctx.beginPath();
+      ctx.moveTo(x + cell * 0.58, baseY);
+      ctx.quadraticCurveTo(x + cell * 0.52, y + cell * 0.5, x + cell * 0.42, y + cell * 0.18);
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1, cell * 0.05);
+      ctx.beginPath();
+      ctx.moveTo(x + cell * 0.47, y + cell * 0.52);
+      ctx.lineTo(x + cell * 0.2, y + cell * 0.34);
+      ctx.moveTo(x + cell * 0.44, y + cell * 0.4);
+      ctx.lineTo(x + cell * 0.7, y + cell * 0.22);
+      ctx.stroke();
+    } else if (pick > 0.66) {
+      // Cross on a plinth.
+      const cx = x + cell * 0.5;
+      const top = y + cell * 0.22;
+      const arm = y + cell * 0.4;
+      ctx.fillStyle = stone;
+      ctx.fillRect(cx - cell * 0.06, top, cell * 0.12, cell * 0.52);
+      ctx.fillRect(cx - cell * 0.19, arm, cell * 0.38, cell * 0.1);
+      ctx.fillStyle = edge;
+      ctx.fillRect(cx - cell * 0.06, top, Math.max(1, cell * 0.03), cell * 0.5);
+      ctx.fillStyle = 'rgba(10, 14, 14, 0.5)';
+      ctx.fillRect(cx - cell * 0.24, baseY - cell * 0.06, cell * 0.48, cell * 0.06);
+    } else if (pick > 0.34) {
+      // Rounded gravestone.
+      const w = cell * 0.48;
+      const h = cell * 0.46;
+      const gx = x + (cell - w) / 2;
+      const gy = baseY - h;
+      ctx.fillStyle = stone;
+      ctx.beginPath();
+      ctx.moveTo(gx, baseY);
+      ctx.lineTo(gx, gy + w / 2);
+      ctx.arc(gx + w / 2, gy + w / 2, w / 2, Math.PI, 0);
+      ctx.lineTo(gx + w, baseY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = edge;
+      ctx.fillRect(gx + 1, gy + h * 0.62, Math.max(1, w - 2), 1);
+      ctx.fillStyle = 'rgba(9, 13, 13, 0.55)';
+      ctx.fillRect(gx - 1, baseY - 1, w + 2, Math.max(1, cell * 0.05));
+      ctx.strokeStyle = 'rgba(160, 180, 168, 0.3)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(gx + w * 0.5, gy + h * 0.72);
+      ctx.lineTo(gx + w * 0.5, gy + h * 0.86);
+      ctx.stroke();
+    } else if (pick > 0.16) {
+      // A short iron fence: the cemetery's other wall.
+      const railY = baseY - cell * 0.2;
+      ctx.strokeStyle = 'rgba(16, 22, 23, 0.9)';
+      ctx.lineWidth = Math.max(1, cell * 0.035);
+      ctx.beginPath();
+      for (let i = 0; i < 4; i += 1) {
+        const bx = x + cell * (0.18 + i * 0.22);
+        ctx.moveTo(bx, baseY);
+        ctx.lineTo(bx, railY - cell * 0.16);
+      }
+      ctx.moveTo(x + cell * 0.12, railY);
+      ctx.lineTo(x + cell * 0.9, railY);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /** Mist, relics, crypt mouths and the sealed doors, all under the actors. */
+  drawObjective() {
+    const objective = this.objective;
+    if (!objective) return;
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const pulse = this.animate ? 0.5 + 0.5 * Math.sin(this.time * 3) : 0.7;
+    const laboratory = this.theme === 'laboratory';
+    const arctic = this.theme === 'arctic';
+
+    // Chapter III machinery: electrified floor banks and their wall levers.
+    if (laboratory) {
+      for (const tile of objective.currentTiles ?? []) this.drawCurrentFloor(tile);
+      for (const tile of objective.switches ?? []) this.drawLabSwitch(tile);
+    }
+
+    // Chapter IV terrain: lake ice, cracked thin ice and the rare shelter.
+    if (arctic) {
+      for (const tile of objective.iceTiles ?? []) this.drawArcticIce(tile);
+      for (const tile of objective.thinIce ?? []) this.drawArcticThinIce(tile);
+      for (const tile of objective.shelterTiles ?? []) this.drawArcticShelter(tile);
+    }
+
+    // Consecrated mist: a sickly green patch, deliberately low-contrast so it
+    // is a warning rather than a hole in the floor.
+    for (const tile of objective.hazardTiles ?? []) {
+      const point = this.camera.toScreen(tile.col + 0.5, tile.row + 0.5);
+      const radius = cell * 0.66;
+      const glow = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius);
+      glow.addColorStop(0, `rgba(150, 196, 138, ${0.18 + pulse * 0.1})`);
+      glow.addColorStop(1, 'rgba(150, 196, 138, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, radius, 0, TAU);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(196, 224, 182, ${0.2 + pulse * 0.14})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, cell * 0.3, Math.PI * 0.15, Math.PI * 1.05);
+      ctx.stroke();
+    }
+
+    for (const passage of objective.passageTiles ?? []) {
+      if (laboratory) {
+        this.drawVent(passage.from, 'in');
+        this.drawVent(passage.to, 'out');
+      } else if (arctic) {
+        this.drawArcticCrevasse(passage.from, 'in');
+        this.drawArcticCrevasse(passage.to, 'out');
+      } else {
+        this.drawCryptArch(passage.from, 'in');
+        this.drawCryptArch(passage.to, 'out');
+      }
+    }
+
+    for (const relic of objective.outstanding ?? []) {
+      if (laboratory) {
+        this.drawLabRelic(relic, pulse);
+        continue;
+      }
+      if (arctic) {
+        this.drawArcticRelic(relic, pulse);
+        continue;
+      }
+      const point = this.camera.toScreen(relic.col + 0.5, relic.row + 0.5);
+      const bob = this.animate ? Math.sin(this.time * 3 + relic.col) * cell * 0.05 : 0;
+      const y = point.y - cell * 0.12 + bob;
+      const size = cell * 0.2;
+
+      const glow = ctx.createRadialGradient(point.x, y, 0, point.x, y, size * 2.6);
+      glow.addColorStop(0, `rgba(244, 200, 116, ${0.4 + pulse * 0.2})`);
+      glow.addColorStop(1, 'rgba(244, 200, 116, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(point.x, y, size * 2.6, 0, TAU);
+      ctx.fill();
+
+      ctx.fillStyle = '#f6d899';
+      ctx.beginPath();
+      ctx.moveTo(point.x, y - size);
+      ctx.lineTo(point.x + size * 0.72, y);
+      ctx.lineTo(point.x, y + size);
+      ctx.lineTo(point.x - size * 0.72, y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 244, 208, 0.8)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    if (!objective.doorsOpen) {
+      for (const door of objective.doorTiles ?? []) {
+        if (laboratory) this.drawChamberDoor(door, pulse);
+        else if (arctic) this.drawArcticDoor(door, pulse);
+        else this.drawCryptDoor(door, pulse);
+      }
+    }
+  }
+
+  /** A locked gate: iron bars sunk into the boundary wall. */
+  drawCryptDoor(tile, pulse) {
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const x = this.camera.x + tile.col * cell;
+    const y = this.camera.y + tile.row * cell;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(20, 26, 27, 0.95)';
+    ctx.lineWidth = Math.max(1.5, cell * 0.06);
+    ctx.beginPath();
+    for (let index = 1; index <= 4; index += 1) {
+      const bx = x + cell * (index / 5);
+      ctx.moveTo(bx, y + cell * 0.12);
+      ctx.lineTo(bx, y + cell * 0.95);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(219, 172, 104, ${0.3 + pulse * 0.28})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x + cell / 2, y + cell * 0.52, cell * 0.42, Math.PI, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** A crypt mouth: a black arch with a violet rim (entrance brighter). */
+  drawCryptArch(tile, kind = 'out') {
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const point = this.camera.toScreen(tile.col + 0.5, tile.row + 0.5);
+    const beat = this.animate ? 0.5 + 0.5 * Math.sin(this.time * 2.4) : 0.7;
+    const bright = kind === 'in' ? 0.42 + beat * 0.22 : 0.2 + beat * 0.12;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(5, 7, 9, 0.6)';
+    ctx.beginPath();
+    ctx.ellipse(point.x, point.y + cell * 0.05, cell * 0.3, cell * 0.2, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(158, 137, 236, ${bright})`;
+    ctx.lineWidth = Math.max(1, cell * 0.04);
+    ctx.beginPath();
+    ctx.arc(point.x, point.y + cell * 0.05, cell * 0.3, Math.PI, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Baked laboratory dressing on walls that face the deck: boiler tanks, pipe
+   * runs with valves, chemical shelves and Tesla coils. Like the cemetery
+   * props, it is clipped inside the wall cell, so it can never hide a route.
+   */
+  drawLaboratoryFixture(ctx, { c, r, x, y, cell, isWall }) {
+    const facesFloor =
+      !isWall(c - 1, r) || !isWall(c + 1, r) || !isWall(c, r - 1) || !isWall(c, r + 1);
+    if (!facesFloor) return;
+
+    const pick = noise(c * 31 + 5, r * 19 + 11, 53);
+    ctx.save();
+    ctx.globalAlpha = 0.95;
+
+    if (pick > 0.79) {
+      // Boiler tank with a gauge.
+      const w = cell * 0.5;
+      const h = cell * 0.56;
+      const gx = x + (cell - w) / 2;
+      const gy = y + cell * 0.34;
+      ctx.fillStyle = '#37433f';
+      ctx.fillRect(gx, gy, w, h);
+      ctx.fillStyle = 'rgba(202, 222, 210, 0.16)';
+      ctx.fillRect(gx, gy, Math.max(1, w * 0.2), h);
+      ctx.fillStyle = 'rgba(12, 17, 15, 0.7)';
+      ctx.fillRect(gx - 2, gy + h, w + 4, Math.max(2, cell * 0.06));
+      ctx.strokeStyle = 'rgba(216, 184, 106, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(gx + w * 0.55, gy + h * 0.3, cell * 0.09, 0, TAU);
+      ctx.stroke();
+    } else if (pick > 0.57) {
+      // Pipe run with a brass valve wheel.
+      const py = y + cell * 0.44;
+      ctx.strokeStyle = 'rgba(94, 122, 116, 0.85)';
+      ctx.lineWidth = Math.max(2, cell * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(x, py);
+      ctx.lineTo(x + cell, py);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(18, 26, 23, 0.8)';
+      ctx.lineWidth = 1;
+      for (let joint = 0.2; joint < 1; joint += 0.36) {
+        ctx.beginPath();
+        ctx.moveTo(x + cell * joint, py - cell * 0.08);
+        ctx.lineTo(x + cell * joint, py + cell * 0.08);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(200, 162, 84, 0.7)';
+      ctx.beginPath();
+      ctx.arc(x + cell * 0.52, py, cell * 0.13, 0, TAU);
+      ctx.stroke();
+    } else if (pick > 0.34) {
+      // Chemical shelf: a row of green vials.
+      const sy = y + cell * 0.46;
+      ctx.fillStyle = 'rgba(18, 25, 22, 0.9)';
+      ctx.fillRect(x + cell * 0.1, sy, cell * 0.8, Math.max(2, cell * 0.06));
+      ctx.fillRect(x + cell * 0.1, sy + cell * 0.26, cell * 0.8, Math.max(1, cell * 0.04));
+      for (let vial = 0; vial < 3; vial += 1) {
+        const vx = x + cell * (0.18 + vial * 0.24);
+        ctx.fillStyle = 'rgba(126, 196, 138, 0.5)';
+        ctx.fillRect(vx, sy - cell * 0.15, Math.max(2, cell * 0.1), cell * 0.15);
+        ctx.fillStyle = 'rgba(200, 238, 190, 0.6)';
+        ctx.fillRect(vx, sy - cell * 0.17, Math.max(2, cell * 0.1), 1);
+      }
+    } else if (pick > 0.16) {
+      // Tesla coil: copper windings, a sphere and a cold baked glow.
+      const cx = x + cell * 0.5;
+      const base = y + cell * 0.84;
+      ctx.strokeStyle = 'rgba(170, 128, 68, 0.85)';
+      ctx.lineWidth = Math.max(1, cell * 0.045);
+      for (let coil = 0; coil < 5; coil += 1) {
+        const cy = base - cell * (0.12 + coil * 0.07);
+        ctx.beginPath();
+        ctx.moveTo(cx - cell * 0.09, cy);
+        ctx.lineTo(cx + cell * 0.09, cy);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(148, 214, 184, 0.22)';
+      ctx.beginPath();
+      ctx.arc(cx, base - cell * 0.5, cell * 0.22, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(198, 236, 214, 0.55)';
+      ctx.beginPath();
+      ctx.arc(cx, base - cell * 0.5, cell * 0.07, 0, TAU);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  /** A live current grate: dark copper when off, arcing when live. */
+  drawCurrentFloor(tile) {
+    const objective = this.objective;
+    if (!objective) return;
+
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const point = this.camera.toScreen(tile.col + 0.5, tile.row + 0.5);
+    const inset = cell * 0.16;
+    const live = objective.isCurrentLive(tile);
+    const warning = objective.currentWarningAt(tile.col, tile.row);
+    const x = point.x - cell / 2 + inset;
+    const y = point.y - cell / 2 + inset;
+    const size = cell - inset * 2;
+
+    ctx.save();
+    ctx.fillStyle = live
+      ? 'rgba(112, 196, 168, 0.2)'
+      : 'rgba(118, 150, 140, 0.09)';
+    ctx.fillRect(x, y, size, size);
+
+    ctx.strokeStyle = live
+      ? 'rgba(176, 232, 208, 0.5)'
+      : 'rgba(128, 152, 142, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+
+    // The grate itself: three copper bars per axis.
+    ctx.strokeStyle = live
+      ? 'rgba(198, 240, 220, 0.55)'
+      : 'rgba(118, 140, 130, 0.32)';
+    const step = size / 4;
+    ctx.beginPath();
+    for (let bar = 1; bar <= 3; bar += 1) {
+      ctx.moveTo(x, y + step * bar);
+      ctx.lineTo(x + size, y + step * bar);
+      ctx.moveTo(x + step * bar, y);
+      ctx.lineTo(x + step * bar, y + size);
+    }
+    ctx.stroke();
+
+    if (live) {
+      const pulse = this.animate ? 0.5 + 0.5 * Math.sin(this.time * 26 + tile.col) : 0.8;
+      const glow = ctx.createRadialGradient(
+        point.x,
+        point.y,
+        0,
+        point.x,
+        point.y,
+        cell * 0.62,
+      );
+      glow.addColorStop(0, `rgba(150, 240, 208, ${0.22 + pulse * 0.14})`);
+      glow.addColorStop(1, 'rgba(150, 240, 208, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, cell * 0.62, 0, TAU);
+      ctx.fill();
+
+      // Two short arcs, deterministic per tile so they flicker, not crawl.
+      ctx.strokeStyle = `rgba(228, 255, 238, ${0.55 + pulse * 0.4})`;
+      ctx.lineWidth = Math.max(1, cell * 0.035);
+      for (let arc = 0; arc < 2; arc += 1) {
+        const seed = noise(tile.col + arc * 3, tile.row, 61) * TAU;
+        ctx.beginPath();
+        ctx.moveTo(point.x - cell * 0.2, point.y + cell * 0.18);
+        ctx.lineTo(
+          point.x - cell * 0.02 + Math.cos(seed) * cell * 0.12,
+          point.y + Math.sin(seed) * cell * 0.12,
+        );
+        ctx.lineTo(point.x + cell * 0.18, point.y - cell * 0.16);
+        ctx.stroke();
+      }
+    } else if (warning) {
+      // About to arc: a warm wash behind the grate, not just a thin rim, so
+      // the warning survives a small phone board.
+      const blink = this.animate ? 0.5 + 0.5 * Math.sin(this.time * 22) : 0.8;
+      ctx.fillStyle = `rgba(228, 184, 92, ${0.1 + blink * 0.1})`;
+      ctx.fillRect(x + 2, y + 2, size - 4, size - 4);
+      ctx.strokeStyle = `rgba(236, 192, 98, ${0.4 + blink * 0.45})`;
+      ctx.lineWidth = Math.max(1, cell * 0.03);
+      ctx.strokeRect(x + 2.5, y + 2.5, size - 5, size - 5);
+    }
+
+    ctx.restore();
+  }
+
+  /** A wall console with a lever; green when the circuit is cut. */
+  drawLabSwitch(tile) {
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const point = this.camera.toScreen(tile.col + 0.5, tile.row + 0.5);
+    const pressed = Boolean(tile.pressed);
+    const w = cell * 0.56;
+    const h = cell * 0.34;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(12, 18, 16, 0.7)';
+    ctx.fillRect(point.x - w / 2, point.y + cell * 0.16, w, cell * 0.12);
+    ctx.fillStyle = pressed ? '#244433' : '#2e3330';
+    ctx.fillRect(point.x - w / 2, point.y - h / 2, w, h);
+    ctx.strokeStyle = pressed
+      ? 'rgba(142, 226, 170, 0.7)'
+      : 'rgba(196, 176, 116, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(point.x - w / 2 + 0.5, point.y - h / 2 + 0.5, w - 1, h - 1);
+
+    // Lever: up when untouched, thrown down when pressed.
+    const top = pressed ? cell * 0.12 : -cell * 0.16;
+    ctx.strokeStyle = 'rgba(214, 220, 212, 0.85)';
+    ctx.lineWidth = Math.max(1.5, cell * 0.05);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(point.x, point.y + cell * 0.04);
+    ctx.lineTo(point.x, point.y + top);
+    ctx.stroke();
+    ctx.fillStyle = pressed ? '#8ee2aa' : '#d9b968';
+    ctx.beginPath();
+    ctx.arc(point.x, point.y + top, Math.max(2, cell * 0.09), 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = pressed
+      ? 'rgba(142, 226, 170, 0.9)'
+      : 'rgba(228, 196, 110, 0.85)';
+    ctx.beginPath();
+    ctx.arc(point.x + w * 0.28, point.y - h * 0.2, Math.max(1.5, cell * 0.045), 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** Laboratory relic: a sealed fuse canister with a glowing filament. */
+  drawLabRelic(relic, pulse) {
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const point = this.camera.toScreen(relic.col + 0.5, relic.row + 0.5);
+    const bob = this.animate ? Math.sin(this.time * 3 + relic.col) * cell * 0.04 : 0;
+    const y = point.y - cell * 0.08 + bob;
+    const w = cell * 0.26;
+    const h = cell * 0.4;
+
+    const glow = ctx.createRadialGradient(point.x, y, 0, point.x, y, cell * 0.5);
+    glow.addColorStop(0, `rgba(250, 206, 120, ${0.32 + pulse * 0.2})`);
+    glow.addColorStop(1, 'rgba(250, 206, 120, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(point.x, y, cell * 0.5, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(248, 214, 148, 0.35)';
+    ctx.fillRect(point.x - w / 2, y - h / 2, w, h);
+    ctx.strokeStyle = 'rgba(255, 240, 200, 0.85)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(point.x - w / 2 + 0.5, y - h / 2 + 0.5, w - 1, h - 1);
+    ctx.fillStyle = '#d8b869';
+    ctx.fillRect(point.x - w / 2, y - h / 2, w, Math.max(1, cell * 0.06));
+    ctx.fillRect(point.x - w / 2, y + h / 2 - Math.max(1, cell * 0.06), w, Math.max(1, cell * 0.06));
+    ctx.strokeStyle = `rgba(255, 248, 220, ${0.7 + pulse * 0.3})`;
+    ctx.beginPath();
+    ctx.moveTo(point.x - w * 0.2, y - h * 0.18);
+    ctx.lineTo(point.x + w * 0.2, y + h * 0.18);
+    ctx.stroke();
+  }
+
+  /** A maintenance vent: the laboratory's secret shortcut. */
+  drawVent(tile, kind = 'out') {
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const point = this.camera.toScreen(tile.col + 0.5, tile.row + 0.5);
+    const beat = this.animate ? 0.5 + 0.5 * Math.sin(this.time * 2.2) : 0.7;
+    const bright = kind === 'in' ? 0.4 + beat * 0.24 : 0.18 + beat * 0.1;
+    const w = cell * 0.6;
+    const h = cell * 0.44;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(8, 12, 11, 0.85)';
+    ctx.fillRect(point.x - w / 2, point.y - h / 2, w, h);
+    ctx.strokeStyle = `rgba(132, 214, 178, ${bright})`;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(point.x - w / 2 + 0.5, point.y - h / 2 + 0.5, w - 1, h - 1);
+    ctx.strokeStyle = 'rgba(160, 180, 168, 0.35)';
+    for (let slit = 0; slit < 3; slit += 1) {
+      const sy = point.y - h * 0.3 + slit * h * 0.28;
+      ctx.beginPath();
+      ctx.moveTo(point.x - w * 0.34, sy);
+      ctx.lineTo(point.x + w * 0.34, sy);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** A steel chamber door: hazard stripes and a lock lamp. */
+  drawChamberDoor(tile, pulse) {
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const x = this.camera.x + tile.col * cell;
+    const y = this.camera.y + tile.row * cell;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(34, 42, 39, 0.96)';
+    ctx.fillRect(x + cell * 0.08, y + cell * 0.1, cell * 0.84, cell * 0.82);
+    ctx.strokeStyle = 'rgba(150, 172, 160, 0.4)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + cell * 0.08 + 0.5, y + cell * 0.1 + 0.5, cell * 0.84 - 1, cell * 0.82 - 1);
+
+    // Hazard stripes across the top third.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x + cell * 0.1, y + cell * 0.14, cell * 0.8, cell * 0.18);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(196, 158, 58, 0.5)';
+    ctx.fillRect(x + cell * 0.1, y + cell * 0.14, cell * 0.8, cell * 0.18);
+    ctx.strokeStyle = 'rgba(20, 22, 18, 0.7)';
+    ctx.lineWidth = Math.max(2, cell * 0.06);
+    for (let stripe = -1; stripe < 4; stripe += 1) {
+      ctx.beginPath();
+      ctx.moveTo(x + cell * (0.1 + stripe * 0.24), y + cell * 0.32);
+      ctx.lineTo(x + cell * (0.3 + stripe * 0.24), y + cell * 0.14);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Lock wheel and a pulsing red lamp.
+    ctx.strokeStyle = 'rgba(206, 214, 204, 0.45)';
+    ctx.lineWidth = Math.max(1, cell * 0.035);
+    ctx.beginPath();
+    ctx.arc(x + cell * 0.5, y + cell * 0.56, cell * 0.16, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(232, 92, 84, ${0.4 + pulse * 0.4})`;
+    ctx.beginPath();
+    ctx.arc(x + cell * 0.5, y + cell * 0.8, Math.max(1.5, cell * 0.05), 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** Low cemetery fog: two drifting bands, under the actors. */
+  drawGraveMist() {
+    const { ctx } = this;
+    const drift = this.animate ? (this.time * 9) % (this.width + 400) : 120;
+
+    ctx.save();
+    for (let index = 0; index < 2; index += 1) {
+      const y = this.camera.y + this.camera.height * (0.42 + index * 0.28);
+      const gradient = ctx.createLinearGradient(0, y - 40, 0, y + 90);
+      gradient.addColorStop(0, 'rgba(196, 212, 204, 0)');
+      gradient.addColorStop(0.45, `rgba(196, 212, 204, ${0.045 - index * 0.015})`);
+      gradient.addColorStop(1, 'rgba(196, 212, 204, 0)');
+      ctx.fillStyle = gradient;
+      const offset = index === 0 ? drift : this.width - drift;
+      ctx.fillRect(offset - 400, y - 40, 800, 130);
+    }
+    ctx.restore();
+  }
+
+  /** Cardinal facing -> radians on the board (screen y grows downward). */
+  facingAngle(facing) {
+    if (facing === 'up') return -Math.PI / 2;
+    if (facing === 'left') return Math.PI;
+    if (facing === 'right') return 0;
+    return Math.PI / 2;
+  }
+
+  /**
+   * A sentinel's vision wedge, clipped by walls exactly the way detection is:
+   * each ray stops at the first wall tile. The fan is the readable version of
+   * the controller's cone, not decoration.
+   */
+  drawGuardVision() {
+    if (!this.guards.length) return;
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const rays = 13;
+
+    ctx.save();
+    for (const guard of this.guards) {
+      const vision = guard.vision;
+      if (!vision) continue;
+      if (guard.dormant) continue;
+      const center = this.camera.toScreen(guard.x, guard.y);
+      const base = this.facingAngle(vision.facing);
+      const segments = Math.max(4, Math.ceil(vision.range / 0.25));
+      const points = [];
+
+      for (let ray = 0; ray <= rays; ray += 1) {
+        const angle = base - vision.halfAngle + (ray / rays) * vision.halfAngle * 2;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        let reach = 0.5;
+
+        for (let step = 1; step <= segments; step += 1) {
+          const distance = (step / segments) * vision.range;
+          const col = Math.floor(guard.x + cos * distance);
+          const row = Math.floor(guard.y + sin * distance);
+          if (!isWalkableTile(this.maze, col, row)) {
+            // A guard mid-step may straddle a wall for a pixel; ignore that.
+            if (distance > 0.5) break;
+            continue;
+          }
+          reach = distance;
+        }
+
+        points.push({
+          x: center.x + cos * reach * cell,
+          y: center.y + sin * reach * cell,
+        });
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(center.x, center.y);
+      for (const point of points) ctx.lineTo(point.x, point.y);
+      ctx.closePath();
+      ctx.fillStyle = vision.alerted
+        ? 'rgba(255, 104, 118, 0.14)'
+        : 'rgba(236, 200, 128, 0.075)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (const point of points) ctx.lineTo(point.x, point.y);
+      ctx.strokeStyle = vision.alerted
+        ? 'rgba(255, 122, 136, 0.4)'
+        : 'rgba(232, 198, 132, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** Sentinels: lantern glow, sprite, and a local, loud alarm cue. */
+  drawGuardSprites() {
+    if (!this.guards.length) return;
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const beat = this.animate ? 0.5 + 0.5 * Math.sin(this.time * 9) : 0.8;
+
+    for (const guard of this.guards) {
+      const point = this.camera.toScreen(guard.x, guard.y);
+      const direction = guard.direction?.name ?? guard.facing;
+      const frame = guard.moving ? Math.floor(this.time * 9) % 2 : 0;
+      const alarmed = guard.alerted && !guard.dormant;
+      const experiment = guard.kind === 'experiment' || guard.kind === 'abomination';
+      const tint = experiment ? '158, 214, 168' : '255, 214, 140';
+
+      if (!guard.dormant) {
+        const glow = ctx.createRadialGradient(
+          point.x,
+          point.y,
+          0,
+          point.x,
+          point.y,
+          cell * 1.05,
+        );
+        glow.addColorStop(0, `rgba(${tint}, ${alarmed ? 0.3 : 0.16})`);
+        glow.addColorStop(1, `rgba(${tint}, 0)`);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, cell * 1.05, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const drawEnemy =
+        guard.kind === 'abomination'
+          ? drawAbomination
+          : guard.kind === 'experiment'
+            ? drawExperiment
+            : drawGuard;
+      ctx.save();
+      if (guard.dormant) ctx.globalAlpha = 0.55;
+      drawEnemy(ctx, { x: point.x, y: point.y, cell, direction, frame });
+      ctx.restore();
+
+      if (alarmed) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, cell * (0.72 + beat * 0.08), 0, TAU);
+        ctx.strokeStyle = `rgba(255, 108, 120, ${0.4 + beat * 0.32})`;
+        ctx.lineWidth = Math.max(1, cell * 0.05);
+        ctx.stroke();
+        ctx.font = `700 ${Math.max(10, Math.round(cell * 0.4))}px ui-monospace, monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = `rgba(255, 138, 148, ${0.78 + beat * 0.22})`;
+        ctx.fillText('!', point.x, point.y - cell * (0.92 + beat * 0.04));
+        ctx.restore();
+      } else if (guard.searching && !guard.dormant) {
+        ctx.save();
+        ctx.font = `700 ${Math.max(9, Math.round(cell * 0.34))}px ui-monospace, monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(238, 206, 154, 0.55)';
+        ctx.fillText('?', point.x, point.y - cell * 0.86);
+        ctx.restore();
+      }
+    }
+  }
+
+  /**
+   * Victor's memory: while he is searching, the last tile he saw is ringed in
+   * amber and linked to him by a dashed trail, so "he lost me but knows where
+   * I was" is readable without reading the HUD.
+   */
+  drawSearchMarker() {
+    const victor = this.player;
+    if (!victor || victor.alertState !== 'search' || !victor.lastKnown) return;
+
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const tile = victor.lastKnown;
+    const point = this.camera.toScreen(tile.col + 0.5, tile.row + 0.5);
+    const victorPoint = this.camera.toScreen(victor.x, victor.y);
+    const beat = this.animate ? 0.5 + 0.5 * Math.sin(this.time * 5) : 0.7;
+
+    ctx.save();
+    ctx.setLineDash([cell * 0.12, cell * 0.16]);
+    ctx.lineDashOffset = this.animate ? -this.time * cell * 0.6 : 0;
+    ctx.strokeStyle = `rgba(240, 173, 109, ${0.14 + beat * 0.16})`;
+    ctx.lineWidth = Math.max(1, cell * 0.04);
+    ctx.beginPath();
+    ctx.moveTo(victorPoint.x, victorPoint.y);
+    ctx.lineTo(point.x, point.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, cell * (0.34 + beat * 0.06), 0, TAU);
+    ctx.strokeStyle = `rgba(247, 190, 120, ${0.34 + beat * 0.34})`;
+    ctx.lineWidth = Math.max(1, cell * 0.05);
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(255, 208, 150, ${0.6 + beat * 0.3})`;
+    ctx.font = `700 ${Math.max(9, Math.round(cell * 0.4))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('?', point.x, point.y - cell * 0.02);
+    ctx.restore();
   }
 
   update(dt) {
@@ -637,19 +1736,27 @@ export class StageRenderer {
       this.drawLampLights();
       this.drawLampFixtures();
     }
+    if (stage && this.theme === 'cemetery') this.drawGraveMist();
+    if (stage) this.drawGuardVision();
+    if (stage) this.drawObjective();
     if (stage && this.animate) this.drawSweep();
     if (this.animate) {
       this.drawParticles();
       this.drawArcs();
     }
 
-    if (stage && this.story?.elizabeth) this.drawProtectedPersonSprite();
+    if (stage && !this.storySealed && this.story?.elizabeth) {
+      this.drawProtectedPersonSprite();
+    }
+    if (stage) this.drawGuardSprites();
     if (stage && this.creature) this.drawCreatureSprite();
     if (stage && this.player?.clone) this.drawClone();
     if (stage && this.player) this.drawPlayer();
+    if (stage) this.drawSearchMarker();
     if (stage) {
       this.drawEffects();
       this.drawScreenEffects();
+      if (this.theme === 'arctic') this.drawArcticWeather();
     }
   }
 
@@ -715,6 +1822,25 @@ export class StageRenderer {
       this.ctx.strokeStyle = `rgba(216, 51, 79, ${0.22 + charge * 0.34})`;
       this.ctx.lineWidth = Math.max(1, this.camera.cell * 0.06);
       this.ctx.stroke();
+      this.ctx.restore();
+    }
+
+    // Victor's lock-on: a red ring and an exclamation, so "he sees you" is a
+    // board cue as well as a HUD line.
+    if (this.player.seesCreature) {
+      const cell = this.camera.cell;
+      const beat = this.animate ? 0.5 + 0.5 * Math.sin(this.time * 10) : 0.8;
+      this.ctx.save();
+      this.ctx.beginPath();
+      this.ctx.arc(point.x, point.y, cell * (0.78 + beat * 0.08), 0, TAU);
+      this.ctx.strokeStyle = `rgba(216, 51, 79, ${0.42 + beat * 0.3})`;
+      this.ctx.lineWidth = Math.max(1, cell * 0.05);
+      this.ctx.stroke();
+      this.ctx.font = `700 ${Math.max(10, Math.round(cell * 0.4))}px ui-monospace, monospace`;
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'middle';
+      this.ctx.fillStyle = `rgba(255, 122, 141, ${0.75 + beat * 0.25})`;
+      this.ctx.fillText('!', point.x, point.y - cell * (0.92 + beat * 0.04));
       this.ctx.restore();
     }
 
@@ -1112,17 +2238,47 @@ export class StageRenderer {
       const alpha = 1 - progress;
       const stone = effect.kind === 'stone';
       const blink = effect.kind === 'blink';
+      const detect = effect.kind === 'detect';
+      const guard = effect.kind === 'guard';
+      const lever = effect.kind === 'switch';
+      const powerCut = effect.kind === 'power';
+      const wake = effect.kind === 'wake';
+      const dash = effect.kind === 'dash';
+      const relic = effect.kind === 'relic';
+      const gate = effect.kind === 'gate';
+      const crypt = effect.kind === 'crypt';
+      const ice = effect.kind === 'ice';
       const radius = cell * (0.22 + progress * (effect.final ? 1.7 : 1.1));
 
       ctx.beginPath();
       ctx.arc(point.x, point.y, radius, 0, TAU);
-      ctx.strokeStyle = blink
-        ? `rgba(127, 183, 176, ${alpha * 0.85})`
-        : stone
-          ? `rgba(205, 220, 216, ${alpha * 0.72})`
-          : effect.final
-            ? `rgba(255, 225, 154, ${alpha * 0.9})`
-            : `rgba(244, 190, 96, ${alpha * 0.7})`;
+      ctx.strokeStyle = detect
+        ? `rgba(255, 92, 122, ${alpha * 0.9})`
+        : guard
+          ? `rgba(255, 186, 120, ${alpha * 0.9})`
+          : lever
+            ? `rgba(142, 226, 170, ${alpha * 0.9})`
+            : powerCut
+              ? `rgba(160, 244, 212, ${alpha * 0.85})`
+              : wake
+                ? `rgba(255, 96, 84, ${alpha})`
+                : dash
+          ? `rgba(214, 179, 106, ${alpha * 0.8})`
+          : relic
+            ? `rgba(250, 214, 138, ${alpha * 0.95})`
+            : gate
+              ? `rgba(178, 212, 220, ${alpha * 0.85})`
+              : crypt
+                ? `rgba(171, 148, 246, ${alpha * 0.9})`
+                : ice
+                  ? `rgba(186, 238, 248, ${alpha * 0.9})`
+                  : blink
+                  ? `rgba(127, 183, 176, ${alpha * 0.85})`
+                  : stone
+                    ? `rgba(205, 220, 216, ${alpha * 0.72})`
+                    : effect.final
+                      ? `rgba(255, 225, 154, ${alpha * 0.9})`
+                      : `rgba(244, 190, 96, ${alpha * 0.7})`;
       ctx.lineWidth = Math.max(1, cell * 0.055 * alpha);
       ctx.stroke();
 
@@ -1135,13 +2291,19 @@ export class StageRenderer {
       }
 
       for (const spark of effect.sparks) {
-        ctx.fillStyle = blink
-          ? `rgba(168, 226, 219, ${alpha})`
-          : stone
-            ? `rgba(191, 207, 203, ${alpha * 0.9})`
-            : effect.final
-              ? `rgba(255, 220, 150, ${alpha})`
-              : `rgba(240, 184, 92, ${alpha * 0.9})`;
+        ctx.fillStyle = relic
+          ? `rgba(255, 232, 176, ${alpha})`
+          : crypt
+            ? `rgba(196, 176, 255, ${alpha})`
+            : gate
+              ? `rgba(206, 232, 236, ${alpha})`
+              : blink
+                ? `rgba(168, 226, 219, ${alpha})`
+                : stone
+                  ? `rgba(191, 207, 203, ${alpha * 0.9})`
+                  : effect.final
+                    ? `rgba(255, 220, 150, ${alpha})`
+                    : `rgba(240, 184, 92, ${alpha * 0.9})`;
         ctx.fillRect(
           Math.round(point.x + spark.x * cell),
           Math.round(point.y + spark.y * cell),
@@ -1152,6 +2314,405 @@ export class StageRenderer {
     }
 
     ctx.restore();
+  }
+
+  /** Baked Arctic dressing: a frozen mast, a supply crate or ice shards. */
+  drawArcticFixture(ctx, { c, r, x, y, cell, isWall }) {
+    const facesStreet =
+      !isWall(c - 1, r) || !isWall(c + 1, r) || !isWall(c, r - 1) || !isWall(c, r + 1);
+    if (!facesStreet) return;
+
+    const pick = noise(c * 31 + 11, r * 27 + 5, 53);
+    ctx.save();
+    if (pick > 0.74) {
+      // A frozen mast, its flag stiff with ice.
+      const mx = x + cell * 0.62;
+      ctx.strokeStyle = 'rgba(34, 42, 45, 0.9)';
+      ctx.lineWidth = Math.max(1.5, cell * 0.05);
+      ctx.beginPath();
+      ctx.moveTo(mx, y + cell * 0.9);
+      ctx.lineTo(mx, y + cell * 0.12);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(158, 186, 196, 0.5)';
+      ctx.beginPath();
+      ctx.moveTo(mx, y + cell * 0.16);
+      ctx.lineTo(mx + cell * 0.3, y + cell * 0.22);
+      ctx.lineTo(mx + cell * 0.2, y + cell * 0.3);
+      ctx.lineTo(mx + cell * 0.3, y + cell * 0.38);
+      ctx.lineTo(mx, y + cell * 0.36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(238, 248, 250, 0.55)';
+      ctx.fillRect(mx - cell * 0.03, y + cell * 0.1, cell * 0.06, cell * 0.04);
+    } else if (pick > 0.38) {
+      // An expedition crate, half buried.
+      const bx = x + cell * 0.24;
+      const by = y + cell * 0.52;
+      const bw = cell * 0.52;
+      const bh = cell * 0.36;
+      ctx.fillStyle = 'rgba(60, 48, 36, 0.95)';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = 'rgba(146, 128, 96, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+      ctx.fillStyle = 'rgba(216, 230, 232, 0.7)';
+      ctx.fillRect(bx, by - cell * 0.04, bw, cell * 0.08);
+      ctx.fillStyle = 'rgba(29, 35, 36, 0.6)';
+      ctx.fillRect(bx + bw * 0.42, by + bh * 0.2, bw * 0.16, bh * 0.6);
+    } else {
+      // Wind-carved ice shards.
+      ctx.fillStyle = 'rgba(182, 222, 233, 0.4)';
+      for (let shard = 0; shard < 3; shard += 1) {
+        const sx = x + cell * (0.26 + shard * 0.2);
+        const base = y + cell * 0.88;
+        ctx.beginPath();
+        ctx.moveTo(sx, base);
+        ctx.lineTo(sx + cell * 0.05, base - cell * (0.3 + shard * 0.08));
+        ctx.lineTo(sx + cell * 0.11, base);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Lake ice: a blue pane with a few hairline cracks, under everything else. */
+  drawArcticIce(tile) {
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const point = this.camera.toScreen(tile.col + 0.5, tile.row + 0.5);
+    const w = cell * 0.96;
+    const h = cell * 0.96;
+    const x = point.x - w / 2;
+    const y = point.y - h / 2;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(104, 178, 199, 0.18)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = 'rgba(186, 232, 242, 0.38)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+    // A cold sheen and two cracks, deterministic per tile.
+    ctx.strokeStyle = 'rgba(232, 249, 252, 0.2)';
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.12, y + h * 0.78);
+    ctx.lineTo(x + w * 0.5, y + h * 0.56);
+    ctx.lineTo(x + w * 0.88, y + h * 0.66);
+    ctx.stroke();
+
+    const seed = noise(tile.col, tile.row, 71);
+    ctx.strokeStyle = 'rgba(214, 242, 248, 0.24)';
+    ctx.beginPath();
+    ctx.moveTo(x + w * (0.2 + seed * 0.2), y + h * 0.1);
+    ctx.lineTo(x + w * (0.36 + seed * 0.2), y + h * 0.48);
+    ctx.lineTo(x + w * (0.3 + seed * 0.2), y + h * 0.9);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Thin ice warns while it cracks, then shows the black water. */
+  drawArcticThinIce(tile) {
+    const objective = this.objective;
+    const state = objective?.thinIceAt?.(tile.col, tile.row) ?? tile;
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const point = this.camera.toScreen(tile.col + 0.5, tile.row + 0.5);
+    const w = cell * 0.9;
+    const h = cell * 0.9;
+    const x = point.x - w / 2;
+    const y = point.y - h / 2;
+    const pulse = this.animate ? 0.5 + 0.5 * Math.sin(this.time * 7) : 0.6;
+
+    ctx.save();
+    if (state?.brokenFor > 0) {
+      ctx.fillStyle = 'rgba(8, 28, 38, 0.94)';
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(126, 196, 214, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      ctx.strokeStyle = `rgba(148, 216, 230, ${0.2 + pulse * 0.16})`;
+      for (let ring = 1; ring <= 2; ring += 1) {
+        ctx.beginPath();
+        ctx.ellipse(
+          point.x,
+          point.y,
+          cell * 0.14 * ring,
+          cell * 0.07 * ring,
+          0,
+          0,
+          TAU,
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    const load = Math.max(0, Math.min(1, state?.load ?? 0));
+    ctx.fillStyle = `rgba(204, 232, 238, ${0.18 + load * 0.14})`;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = `rgba(174, 224, 234, ${0.34 + load * 0.4})`;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+    // Cracks grow with the load, so standing still visibly commits you.
+    ctx.strokeStyle = `rgba(246, 252, 253, ${0.24 + load * 0.55})`;
+    const cracks = 2 + Math.floor(load * 4);
+    for (let crack = 0; crack < cracks; crack += 1) {
+      const seed = noise(tile.col + crack * 3, tile.row, 83);
+      const sx = x + w * (0.16 + seed * 0.2);
+      const sy = y + h * (0.16 + ((crack * 37) % 60) / 100);
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + w * (0.16 + seed * 0.2), sy + h * (0.18 + seed * 0.22));
+      ctx.lineTo(sx + w * (0.1 + seed * 0.36), sy + h * (0.34 + seed * 0.28));
+      ctx.stroke();
+    }
+    if (load > 0.12) {
+      ctx.strokeStyle = `rgba(236, 192, 98, ${0.2 + pulse * 0.45})`;
+      ctx.lineWidth = Math.max(1, cell * 0.03);
+      ctx.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
+    }
+    ctx.restore();
+  }
+
+  /** A low timber shelter: the only roof in the whiteout. */
+  drawArcticShelter(tile) {
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const point = this.camera.toScreen(tile.col + 0.5, tile.row + 0.5);
+    const w = cell * 0.7;
+    const h = cell * 0.56;
+    const x = point.x - w / 2;
+    const y = point.y - h * 0.36;
+
+    ctx.save();
+    const glow = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, cell * 0.85);
+    glow.addColorStop(0, 'rgba(250, 214, 146, 0.16)');
+    glow.addColorStop(1, 'rgba(250, 214, 146, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, cell * 0.85, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(28, 30, 28, 0.7)';
+    ctx.fillRect(x + cell * 0.08, y + h * 0.5, w, h * 0.5);
+    ctx.fillStyle = 'rgba(72, 58, 43, 0.98)';
+    ctx.fillRect(x + cell * 0.12, y + h * 0.48, w - cell * 0.08, h * 0.52);
+    ctx.strokeStyle = 'rgba(146, 122, 88, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + cell * 0.12, y + h * 0.48, w - cell * 0.08, h * 0.52);
+
+    ctx.fillStyle = 'rgba(226, 240, 242, 0.9)';
+    ctx.beginPath();
+    ctx.moveTo(x - cell * 0.02, y + h * 0.5);
+    ctx.lineTo(point.x, y - h * 0.2);
+    ctx.lineTo(x + w + cell * 0.04, y + h * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(110, 138, 146, 0.5)';
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(255, 196, 104, ${0.7 + (this.animate ? 0.2 * Math.sin(this.time * 4) : 0)})`;
+    ctx.fillRect(point.x - cell * 0.08, y + h * 0.62, cell * 0.16, cell * 0.13);
+    ctx.strokeStyle = 'rgba(48, 34, 22, 0.8)';
+    ctx.strokeRect(point.x - cell * 0.08, y + h * 0.62, cell * 0.16, cell * 0.13);
+
+    ctx.strokeStyle = 'rgba(150, 220, 232, 0.36)';
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, cell * 0.46, 0, TAU);
+    ctx.stroke();
+    if (cell >= 26) {
+      ctx.fillStyle = 'rgba(198, 232, 238, 0.8)';
+      ctx.font = `600 ${Math.max(6, Math.round(cell * 0.14))}px ui-monospace, monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText('ABRI', point.x, point.y - cell * 0.62);
+    }
+    ctx.restore();
+  }
+
+  /** A chart canister: parchment, folds and a red route. */
+  drawArcticRelic(relic, pulse) {
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const point = this.camera.toScreen(relic.col + 0.5, relic.row + 0.5);
+    const bob = this.animate ? Math.sin(this.time * 3 + relic.col) * cell * 0.045 : 0;
+    const y = point.y - cell * 0.08 + bob;
+    const w = cell * 0.34;
+    const h = cell * 0.42;
+
+    const glow = ctx.createRadialGradient(point.x, y, 0, point.x, y, cell * 0.52);
+    glow.addColorStop(0, `rgba(246, 222, 166, ${0.3 + pulse * 0.18})`);
+    glow.addColorStop(1, 'rgba(246, 222, 166, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(point.x, y, cell * 0.52, 0, TAU);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(point.x, y);
+    ctx.rotate(-0.08);
+    ctx.fillStyle = 'rgba(226, 206, 160, 0.96)';
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.strokeStyle = 'rgba(110, 86, 52, 0.8)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-w / 2 + 0.5, -h / 2 + 0.5, w - 1, h - 1);
+    ctx.strokeStyle = 'rgba(126, 100, 62, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(-w / 2 + 2, -h * 0.08);
+    ctx.lineTo(w / 2 - 2, -h * 0.14);
+    ctx.moveTo(-w / 2 + 2, h * 0.16);
+    ctx.lineTo(w / 2 - 2, h * 0.1);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(176, 58, 46, 0.9)';
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.24, h * 0.28);
+    ctx.lineTo(-w * 0.02, h * 0.02);
+    ctx.lineTo(w * 0.2, -h * 0.2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(w * 0.2, -h * 0.2, Math.max(1.5, cell * 0.035), 0, TAU);
+    ctx.fillStyle = 'rgba(176, 58, 46, 0.95)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** A barrier of packed ice and iron: it opens only with the charts. */
+  drawArcticDoor(tile, pulse) {
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const x = this.camera.x + tile.col * cell;
+    const y = this.camera.y + tile.row * cell;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(120, 178, 194, 0.34)';
+    ctx.fillRect(x + cell * 0.06, y + cell * 0.06, cell * 0.88, cell * 0.88);
+    ctx.strokeStyle = `rgba(204, 240, 248, ${0.34 + pulse * 0.28})`;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + cell * 0.06 + 0.5, y + cell * 0.06 + 0.5, cell * 0.88 - 1, cell * 0.88 - 1);
+
+    ctx.strokeStyle = 'rgba(232, 250, 253, 0.55)';
+    for (let shard = 1; shard <= 3; shard += 1) {
+      const sx = x + cell * (shard / 4);
+      ctx.beginPath();
+      ctx.moveTo(sx, y + cell * 0.12);
+      ctx.lineTo(sx + cell * 0.06, y + cell * 0.5);
+      ctx.lineTo(sx - cell * 0.03, y + cell * 0.88);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = 'rgba(22, 31, 33, 0.82)';
+    ctx.fillRect(x + cell * 0.38, y + cell * 0.42, cell * 0.24, cell * 0.2);
+    ctx.strokeStyle = `rgba(232, 196, 110, ${0.5 + pulse * 0.35})`;
+    ctx.lineWidth = Math.max(1, cell * 0.04);
+    ctx.strokeRect(x + cell * 0.38, y + cell * 0.42, cell * 0.24, cell * 0.2);
+    ctx.beginPath();
+    ctx.arc(x + cell * 0.5, y + cell * 0.42, cell * 0.08, Math.PI, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** A crevasse shortcut: a black split in the snow with a cold rim. */
+  drawArcticCrevasse(tile, kind = 'out') {
+    const { ctx } = this;
+    const cell = this.camera.cell;
+    const point = this.camera.toScreen(tile.col + 0.5, tile.row + 0.5);
+    const beat = this.animate ? 0.5 + 0.5 * Math.sin(this.time * 2.2) : 0.7;
+    const bright = kind === 'in' ? 0.4 + beat * 0.22 : 0.18 + beat * 0.1;
+    const w = cell * 0.7;
+    const h = cell * 0.46;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(4, 18, 25, 0.92)';
+    ctx.beginPath();
+    ctx.ellipse(point.x, point.y, w * 0.48, h * 0.46, 0.06, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(140, 214, 230, ${bright})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(point.x, point.y, w * 0.48, h * 0.46, 0.06, 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(224, 244, 248, 0.4)';
+    ctx.beginPath();
+    ctx.moveTo(point.x - w * 0.34, point.y - h * 0.1);
+    ctx.lineTo(point.x - w * 0.1, point.y + h * 0.16);
+    ctx.lineTo(point.x + w * 0.16, point.y - h * 0.04);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Snowstorm overlay: a white curtain, driven streaks and a cold vignette. */
+  drawArcticWeather() {
+    const objective = this.objective;
+    if (!objective?.storm) return;
+    const active = objective.stormActive();
+    const warning = objective.stormWarning();
+    if (!active && !warning) return;
+
+    const { ctx } = this;
+    ctx.save();
+    if (active) {
+      ctx.fillStyle = 'rgba(205, 225, 230, 0.18)';
+      ctx.fillRect(0, 0, this.width, this.height);
+
+      const drift = this.animate ? this.time * 210 : 0;
+      ctx.strokeStyle = 'rgba(244, 252, 253, 0.32)';
+      ctx.lineWidth = 1;
+      for (let streak = 0; streak < 30; streak += 1) {
+        const x = ((streak * 137 + drift) % (this.width + 160)) - 80;
+        const y = (streak * 53 + drift * 0.35) % (this.height + 60) - 30;
+        const length = 18 + (streak % 5) * 9;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - length * 0.7, y + length);
+        ctx.stroke();
+      }
+
+      const vignette = ctx.createRadialGradient(
+        this.width / 2,
+        this.height / 2,
+        Math.min(this.width, this.height) * 0.22,
+        this.width / 2,
+        this.height / 2,
+        Math.max(this.width, this.height) * 0.72,
+      );
+      vignette.addColorStop(0, 'rgba(224, 240, 244, 0)');
+      vignette.addColorStop(1, 'rgba(196, 218, 225, 0.3)');
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, this.width, this.height);
+    } else {
+      // The warning is a thin ground drift, not a full whiteout.
+      const drift = this.animate ? this.time * 90 : 0;
+      ctx.strokeStyle = 'rgba(236, 248, 250, 0.16)';
+      ctx.lineWidth = 1;
+      for (let streak = 0; streak < 14; streak += 1) {
+        const x = ((streak * 191 + drift) % (this.width + 120)) - 60;
+        const y = (streak * 71 + drift * 0.4) % (this.height + 40);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 16, y + 22);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** A short blue splash when a thin-ice patch gives way. */
+  thinIceBreakEffect(x, y) {
+    const sparks = Array.from({ length: 10 }, (_, index) => {
+      const angle = (index / 10) * TAU + Math.random() * 0.3;
+      const speed = 0.7 + Math.random() * 1.8;
+      return {
+        x: 0,
+        y: 0,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 0.2,
+        size: 1 + Math.floor(Math.random() * 2),
+      };
+    });
+    this.effects.push({ x, y, life: 0, ttl: 0.65, kind: 'ice', sparks });
+    this.flash = Math.max(this.flash, 0.12);
   }
 
   drawScreenEffects() {

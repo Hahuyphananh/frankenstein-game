@@ -4,8 +4,12 @@ import {
   VICTOR_POWER_CYCLE,
   VICTOR_POWER_EFFECTS,
 } from './config.js';
-import { DIRECTIONS, walkableNeighbors, walkableTiles } from './maze.js';
+import { DIRECTIONS, isWalkableTile, walkableNeighbors, walkableTiles } from './maze.js';
 import { buildDistanceField, fieldDistance } from './pathing.js';
+import { hasLineOfSight } from './perception.js';
+
+// Kept exported from here for the modules that already imported it.
+export { hasLineOfSight };
 
 const OPPOSITE = Object.freeze({
   up: 'down',
@@ -13,6 +17,15 @@ const OPPOSITE = Object.freeze({
   left: 'right',
   right: 'left',
 });
+
+function manhattan(a, b) {
+  return Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
+}
+
+/**
+ * Shared perception helpers now live in perception.js; this re-export keeps
+ * the old import path working.
+ */
 
 /**
  * Victor Frankenstein, now entirely AI-controlled.
@@ -25,6 +38,11 @@ const OPPOSITE = Object.freeze({
  *   eclair  blinks several tiles toward the Creature (the spark of life)
  *   clone   splits off a second hunter that pursues with no powers and is
  *           dissolved when the phase ends
+ *
+ * Perception keeps him fair and readable: he only locks onto the Creature
+ * when he can see it (line of sight) or hear it nearby, remembers the last
+ * known tile for a few seconds, and otherwise patrols the village. Powers
+ * that need a target (Éclair, Clone) only fire while he has a lead.
  */
 export class VictorHunter extends GridActor {
   constructor({
@@ -35,6 +53,7 @@ export class VictorHunter extends GridActor {
     power = VICTOR_POWER,
     powerCycle = VICTOR_POWER_CYCLE,
     powerEffects = VICTOR_POWER_EFFECTS,
+    perception = {},
     onBlink = null,
     rng = Math.random,
   }) {
@@ -46,10 +65,15 @@ export class VictorHunter extends GridActor {
     this.windupFor = power.windup ?? 1.5;
     this.powerCycle = powerCycle.length ? powerCycle : ['rage'];
     this.powerEffects = powerEffects;
+    this.sightRange = perception.sight ?? 9;
+    this.hearRange = perception.hearing ?? 5;
+    this.memoryFor = perception.memory ?? 2;
+    this.patrolPause = perception.patrolPause ?? 1;
     this.onBlink = onBlink;
     this.rng = rng;
     this.goalKey = null;
     this.goalField = null;
+    this.visibilityScale = 1;
     this.reset();
   }
 
@@ -64,6 +88,14 @@ export class VictorHunter extends GridActor {
     this.activePower = this.powerCycle?.[0] ?? 'rage';
     this.clone = null;
     this.blinks = 0;
+    this.aware = false;
+    this.seesCreature = false;
+    this.heardCreature = false;
+    this.visibilityScale = 1;
+    this.alertFor = 0;
+    this.lastKnown = null;
+    this.patrolTarget = null;
+    this.patrolWait = 0;
     const effect = this.powerEffects?.[this.activePower] ?? {};
     this.powerSpeedScale = effect.speedScale ?? 1;
     this.surgeFor =
@@ -71,6 +103,17 @@ export class VictorHunter extends GridActor {
         ? this.powerDuration * (effect.durationScale ?? 1)
         : 0;
     if (this.huntSpeed !== undefined) this.speed = this.speedForPower();
+  }
+
+  /** 'hunt' while locked, 'search' while following a memory, 'patrol' blind. */
+  get alertState() {
+    if (this.seesCreature) return 'hunt';
+    return this.aware ? 'search' : 'patrol';
+  }
+
+  /** Seconds left before he gives up on the last known tile. */
+  get searchRemaining() {
+    return this.alertFor;
   }
 
   get surging() {
@@ -104,12 +147,112 @@ export class VictorHunter extends GridActor {
   update(dt, context) {
     if (!Number.isFinite(dt) || dt <= 0) return;
 
+    this.updateAwareness(dt, context);
+    this.updatePatrol(dt, context);
+
     this.surgeFor = Math.max(0, this.surgeFor - dt);
     if (this.surgeFor === 0) this.advancePower(context);
     this.speed = this.speedForPower();
 
     super.update(dt, context);
     if (this.clone) this.clone.update(dt, context);
+  }
+
+  /**
+   * A guard's whistle hands him the Creature's tile. He does not gain a new
+   * behaviour for it: the tile becomes his last known position and the normal
+   * search memory takes over, so the alarm plugs into his existing AI.
+   */
+  investigate(tile, { memory = this.memoryFor } = {}) {
+    if (!tile) return false;
+    this.lastKnown = Object.freeze({ col: tile.col, row: tile.row });
+    this.alertFor = Math.max(this.alertFor, memory);
+    this.aware = true;
+    this.patrolTarget = null;
+    this.patrolWait = 0;
+    return true;
+  }
+
+  /**
+   * Sight needs a clear line and is blocked by walls; hearing works through
+   * walls but only very close. Any contact refreshes the memory of where the
+   * Creature was, so a hunter who loses sight keeps closing on that tile.
+   */
+  updateAwareness(dt, context) {
+    const goal = context?.goal ?? null;
+    this.seesCreature = false;
+    this.heardCreature = false;
+    if (!goal) return;
+
+    const scale = this.visibilityScale ?? 1;
+    const distance = Math.hypot(goal.x - this.x, goal.y - this.y);
+    const concealed = Boolean(context?.concealed);
+    const heard = !concealed && distance <= this.hearRange * scale;
+    const seen =
+      !concealed &&
+      distance <= this.sightRange * scale &&
+      hasLineOfSight(this.maze, this.x, this.y, goal.x, goal.y);
+
+    if (seen || heard) {
+      this.lastKnown = Object.freeze({ col: goal.col, row: goal.row });
+      this.alertFor = this.memoryFor;
+      this.aware = true;
+      this.seesCreature = seen;
+      this.heardCreature = heard && !seen;
+      return;
+    }
+
+    this.alertFor = Math.max(0, this.alertFor - dt);
+    if (this.alertFor === 0) this.aware = false;
+  }
+
+  /** Blind movement: walk a beat across the village, pausing at each stop. */
+  updatePatrol(dt, context) {
+    if (this.aware) {
+      this.patrolTarget = null;
+      this.patrolWait = 0;
+      return;
+    }
+
+    this.patrolWait = Math.max(0, this.patrolWait - dt);
+
+    if (
+      this.patrolTarget &&
+      this.col === this.patrolTarget.col &&
+      this.row === this.patrolTarget.row
+    ) {
+      this.patrolTarget = null;
+      this.patrolWait = this.patrolPause;
+    }
+    if (this.patrolTarget || this.patrolWait > 0) return;
+
+    this.patrolTarget = this.choosePatrolTarget(context);
+  }
+
+  /**
+   * Half of his beats sweep near the protected person, so sneaking to the
+   * target still crosses his path; the rest roam the village.
+   */
+  choosePatrolTarget(context) {
+    const streets = walkableTiles(this.maze);
+    if (!streets.length) return null;
+
+    const guarded = context?.protected ?? null;
+    const nearTarget = guarded
+      ? streets.filter((tile) => manhattan(tile, guarded) <= 8)
+      : [];
+    const pool =
+      nearTarget.length && this.rng() < 0.5 ? nearTarget : streets;
+    const candidates = pool.filter((tile) => manhattan(tile, this) >= 4);
+    const list = candidates.length ? candidates : pool;
+
+    return Object.freeze(list[Math.floor(this.rng() * list.length)]);
+  }
+
+  /** What he is walking toward right now: the Creature or his next beat. */
+  currentTarget(context) {
+    if (this.aware && this.lastKnown) return this.lastKnown;
+    return this.patrolTarget ?? null;
   }
 
   /** Rage is the only power that pushes Victor past his surge speed. */
@@ -129,7 +272,7 @@ export class VictorHunter extends GridActor {
     this.powerSpeedScale = effect.speedScale ?? 1;
     this.surgeFor = this.powerDuration * (effect.durationScale ?? 1);
 
-    if (this.activePower === 'eclair' && context?.goal) {
+    if (this.activePower === 'eclair' && context?.goal && this.aware) {
       this.blinkToward(
         context.goal,
         effect.blinkSteps ?? 3,
@@ -137,44 +280,56 @@ export class VictorHunter extends GridActor {
       );
     }
 
-    if (this.activePower === 'clone') {
+    if (this.activePower === 'clone' && this.aware) {
       this.clone = this.createClone(context?.goal);
     }
   }
 
-  /** A powerless duplicate that hunts on its own until the phase ends. */
+  /** A powerless duplicate that tears itself off Victor's own tile. */
   createClone(goal = null) {
-    const spawn = this.cloneSpawn(goal);
-    return new VictorClone({
+    const clone = new VictorClone({
       maze: this.maze,
-      spawn,
+      spawn: { col: this.col, row: this.row },
       speed: this.huntSpeed ?? this.speed,
       rng: this.rng,
     });
+    this.separateClone(clone, goal);
+    return clone;
   }
 
-  /** A street tile a few blocks from the Creature, clear of Victor himself. */
-  cloneSpawn(goal) {
-    const streets = walkableTiles(this.maze);
-    const distance = (a, b) =>
-      Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
+  /**
+   * The double is born on Victor's square and is already half a step into a
+   * neighbouring tile when the phase begins, so it visibly peels away from
+   * him instead of appearing elsewhere on the map.
+   */
+  separateClone(clone, goal) {
+    const options = walkableNeighbors(this.maze, this.col, this.row);
+    if (!options.length) return;
 
-    const ideal = streets.filter((tile) => {
-      const fromCreature = goal ? distance(tile, goal) : 6;
-      return fromCreature >= 4 && fromCreature <= 8 && distance(tile, this) >= 2;
-    });
-    const fallback = streets.filter(
-      (tile) => distance(tile, this) >= 1 && (!goal || distance(tile, goal) >= 3),
-    );
-    const candidates = ideal.length ? ideal : fallback;
-    if (!candidates.length) return Object.freeze({ col: this.col, row: this.row });
+    // Split sideways: never step into the tile Victor is himself heading for,
+    // unless that is the only way out of the corner.
+    const apart = options.filter((option) => option.name !== this.direction?.name);
+    const pool = apart.length ? apart : options;
 
-    const tile = candidates[Math.floor(this.rng() * candidates.length)];
-    return Object.freeze({ col: tile.col, row: tile.row });
+    const distanceToGoal = (direction) =>
+      goal
+        ? Math.abs(this.col + direction.x - goal.col) +
+          Math.abs(this.row + direction.y - goal.row)
+        : 0;
+
+    let start = pool[0];
+    for (const option of pool) {
+      if (distanceToGoal(option) < distanceToGoal(start)) start = option;
+    }
+
+    clone.direction = start;
+    clone.offset = 0.5;
+    clone.moving = true;
+    if (start.x !== 0) clone.facing = start.x > 0 ? 'right' : 'left';
   }
 
   chooseDirection(context) {
-    const target = context?.goal ?? null;
+    const target = this.currentTarget(context);
     const options = walkableNeighbors(this.maze, this.col, this.row);
     if (!options.length) {
       this.direction = null;

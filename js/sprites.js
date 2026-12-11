@@ -101,6 +101,39 @@ const PALETTES = Object.freeze({
     mouth: '#7a5546',
     gold: '#d1af63',
   }),
+  guard: Object.freeze({
+    skin: '#cbb193',
+    skinShadow: '#a98d70',
+    hair: '#1b2029',
+    hairLight: '#2d3542',
+    coat: '#29384d',
+    coatLight: '#3e5470',
+    coatDark: '#1a2432',
+    trousers: '#242b35',
+    boots: '#0b0e12',
+    cravat: '#8d7a4d',
+    waistcoat: '#334252',
+    belt: '#0d1116',
+    gold: '#d9b869',
+    lantern: '#f6d38a',
+    glass: '#ffe9b8',
+    mouth: '#6d4b3d',
+  }),
+  experiment: Object.freeze({
+    skin: '#9fae86',
+    skinLight: '#b8c79c',
+    skinShadow: '#74805f',
+    hair: '#2a2f27',
+    coat: '#3a4a44',
+    coatDark: '#26332f',
+    trousers: '#2a2c26',
+    boots: '#14170f',
+    stitch: '#5c2b2e',
+    metal: '#b9b3a0',
+    eye: '#d8e6b0',
+    eyeBoss: '#ff6a5e',
+    mouth: '#3b2a24',
+  }),
   william: Object.freeze({
     skin: '#e1c3a4',
     skinShadow: '#bd9d7d',
@@ -220,6 +253,20 @@ function drawHumanTorso(ctx, p, direction, frame, kind) {
       px(ctx, 23, 18, 1, 1, '#c9f3a8');
     }
   }
+
+  if (kind === 'guard') {
+    // Brass epaulettes, double-breasted buttons and a hand lantern.
+    px(ctx, 8, 11, 4, 2, p.gold);
+    px(ctx, 20, 11, 4, 2, p.gold);
+    px(ctx, 14, 14, 1, 1, p.gold);
+    px(ctx, 17, 14, 1, 1, p.gold);
+    px(ctx, 14, 16, 1, 1, p.gold);
+    px(ctx, 17, 16, 1, 1, p.gold);
+    px(ctx, 22, 17, 1, 4, p.belt);
+    px(ctx, 21, 20, 4, 4, p.gold);
+    px(ctx, 22, 21, 2, 2, p.lantern);
+    px(ctx, 22, 21, 1, 1, p.glass);
+  }
 }
 
 function drawMaleHead(ctx, p, direction, kind) {
@@ -270,6 +317,12 @@ function drawMaleHead(ctx, p, direction, kind) {
     px(ctx, 11, 3, 5, 1, p.hairLight);
     px(ctx, 20, 3, 1, 3, p.hair);
     px(ctx, 21, 19, 2, 2, p.gold);
+  } else if (kind === 'guard') {
+    // Peaked watchman's cap, brass plate and chin strap.
+    px(ctx, 9, 0, 14, 4, p.hair);
+    px(ctx, 8, 3, 16, 2, p.coatDark);
+    px(ctx, 14, 1, 4, 2, p.gold);
+    px(ctx, 12, 11, 8, 1, p.belt);
   }
 }
 
@@ -455,6 +508,79 @@ function drawCreaturePixels(ctx, direction, frame) {
   }
 }
 
+function drawExperimentPixels(ctx, direction, frame, boss = false) {
+  const p = PALETTES.experiment;
+  const lift = frame ? 1 : 0;
+
+  drawShadow(ctx, boss ? 24 : 20);
+
+  // Bare, uneven legs: one boot, one foot.
+  px(ctx, 10, 25, 5, 5 + lift, p.trousers);
+  px(ctx, 9, 29, 6, 2, p.boots);
+  px(ctx, 18, 25, 5, 6 - lift, p.trousers);
+  px(ctx, 18, 30, 6, 2, p.skin);
+
+  // Hunched torso: broad shoulders, no neck to speak of.
+  px(ctx, 6, 9, 20, 19, OUTLINE);
+  px(ctx, 7, 10, 18, 17, p.skin);
+  px(ctx, 8, 11, 16, 5, p.skinLight);
+  px(ctx, 8, 24, 16, 2, p.skinShadow);
+
+  // One long arm and one short one: the assembly was rushed.
+  px(ctx, 4, 11, 4, 14, p.skin);
+  px(ctx, 3, 24, 5, 3, p.skinShadow);
+  px(ctx, 25, 13, 4, 8, p.skin);
+  px(ctx, 25, 20, 4, 3, p.skinShadow);
+
+  // Torn laboratory coat over one shoulder.
+  px(ctx, 6, 18, 9, 7, p.coat);
+  px(ctx, 7, 24, 7, 1, p.coatDark);
+  px(ctx, 6, 18, 1, 5, p.coatDark);
+
+  // Stitches and the scar down the chest.
+  px(ctx, 10, 13, 6, 1, p.stitch);
+  px(ctx, 13, 15, 1, 4, p.stitch);
+  px(ctx, 20, 12, 1, 7, p.stitch);
+  px(ctx, 17, 18, 3, 1, p.stitch);
+
+  if (boss) {
+    // The Abomination: iron plates and bolts holding the chest together.
+    px(ctx, 10, 17, 8, 4, p.metal);
+    px(ctx, 11, 18, 6, 2, p.coatDark);
+    px(ctx, 9, 16, 1, 1, p.metal);
+    px(ctx, 18, 16, 1, 1, p.metal);
+    px(ctx, 9, 21, 1, 1, p.metal);
+    px(ctx, 18, 21, 1, 1, p.metal);
+  }
+
+  // Flat, wide head set low between the shoulders.
+  px(ctx, 9, 2, 15, 11, OUTLINE);
+  px(ctx, 10, 3, 13, 9, p.skin);
+  px(ctx, 10, 3, 13, 3, p.hair);
+  px(ctx, 10, 6, 2, 5, p.skinShadow);
+
+  if (direction === 'up') {
+    px(ctx, 10, 3, 13, 8, p.hair);
+    px(ctx, 12, 9, 8, 1, p.stitch);
+    return;
+  }
+
+  const eye = boss ? p.eyeBoss : p.eye;
+  if (direction === 'left') {
+    px(ctx, 11, 6, 3, 2, eye);
+    px(ctx, 10, 8, 3, 1, p.skinShadow);
+    px(ctx, 12, 10, 4, 1, p.mouth);
+    px(ctx, 10, 4, 6, 1, p.stitch);
+  } else {
+    px(ctx, 12, 6, 2, 2, eye);
+    px(ctx, 18, 6, 3, 2, eye);
+    px(ctx, 15, 8, 3, 1, p.skinShadow);
+    px(ctx, 13, 10, 6, 1, p.mouth);
+    px(ctx, 11, 4, 4, 1, p.stitch);
+    px(ctx, 19, 4, 3, 1, p.stitch);
+  }
+}
+
 function buildSprite(kind, direction, frame) {
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
@@ -463,7 +589,11 @@ function buildSprite(kind, direction, frame) {
   ctx.imageSmoothingEnabled = false;
 
   if (kind === 'creature') drawCreaturePixels(ctx, direction, frame);
-  else if (kind === 'justine' || kind === 'elizabeth') drawGown(ctx, kind, direction, frame);
+  else if (kind === 'experiment' || kind === 'abomination') {
+    drawExperimentPixels(ctx, direction, frame, kind === 'abomination');
+  } else if (kind === 'justine' || kind === 'elizabeth') {
+    drawGown(ctx, kind, direction, frame);
+  }
   else drawMale(ctx, kind, direction, frame);
 
   return canvas;
@@ -491,7 +621,14 @@ function drawSprite(kind, ctx, options = {}) {
   const facing = direction === 'right' ? 'left' : direction;
   const flip = direction === 'right';
   const sprite = getSprite(kind, facing, frame % 2);
-  const factor = kind === 'creature' ? 1.18 : 1;
+  const factor =
+    kind === 'creature'
+      ? 1.18
+      : kind === 'abomination'
+        ? 1.6
+        : kind === 'experiment'
+          ? 1.08
+          : 1;
   const size = Math.max(1, Math.round(cell * factor));
   const top = Math.round(y - size / 2 + (kind === 'creature' ? -cell * 0.04 : 0));
   const centerX = Math.round(x);
@@ -526,4 +663,16 @@ export function drawElizabeth(ctx, options = {}) {
 
 export function drawWilliam(ctx, options = {}) {
   drawSprite('william', ctx, options);
+}
+
+export function drawGuard(ctx, options = {}) {
+  drawSprite('guard', ctx, options);
+}
+
+export function drawExperiment(ctx, options = {}) {
+  drawSprite('experiment', ctx, options);
+}
+
+export function drawAbomination(ctx, options = {}) {
+  drawSprite('abomination', ctx, options);
 }

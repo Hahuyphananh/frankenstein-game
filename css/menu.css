@@ -715,6 +715,35 @@
   grid-template-columns: 1fr;
 }
 
+.result-stats--campaign {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.result-achievements {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result-achievements[hidden] {
+  display: none;
+}
+
+.result-achievements__item {
+  color: var(--acid);
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.result-achievements__item::before {
+  content: '\2726  ';
+  color: rgba(244, 215, 154, 0.9);
+}
+
 .result-stats[hidden] {
   display: none;
 }
@@ -1839,4 +1868,1055 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.25s ease;
+}
+
+/* ==========================================================================
+   2.0 — Gothic front end
+   A single visual language for the menu, the HUD and the dialogs:
+   bone on ink, brass hairlines, one serif display face and one mono voice.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Menu composition
+   -------------------------------------------------------------------------- */
+
+.screen--menu {
+  max-width: 700px;
+}
+
+.menu-shell {
+  position: relative;
+  display: grid;
+  gap: clamp(18px, 3.4vh, 32px);
+  justify-items: center;
+}
+
+/* Drifting fog, painted behind the title. Purely decorative and cheap. */
+.menu-shell::before {
+  content: "";
+  position: absolute;
+  inset: -18% -12% auto;
+  height: 74%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(42% 58% at 30% 40%, rgba(127, 183, 176, 0.1), transparent 70%),
+    radial-gradient(38% 52% at 70% 30%, rgba(214, 179, 106, 0.09), transparent 72%);
+  filter: blur(6px);
+  animation: fog-drift 26s ease-in-out infinite alternate;
+}
+
+@keyframes fog-drift {
+  from {
+    transform: translate3d(-2%, 0, 0) scale(1);
+    opacity: 0.75;
+  }
+  to {
+    transform: translate3d(3%, -2%, 0) scale(1.08);
+    opacity: 1;
+  }
+}
+
+.title-block {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.title-block__kicker {
+  color: rgba(214, 179, 106, 0.72);
+}
+
+.game-title {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin: 0;
+  font-weight: 400;
+  line-height: 0.95;
+}
+
+.game-title__word {
+  font-family: var(--serif);
+  font-size: clamp(2.5rem, 8.4vw, 4.1rem);
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--bone);
+  text-shadow:
+    0 0 26px rgba(214, 179, 106, 0.22),
+    0 2px 0 rgba(0, 0, 0, 0.6);
+  animation: title-breathe 7s ease-in-out infinite;
+}
+
+@keyframes title-breathe {
+  50% {
+    text-shadow:
+      0 0 38px rgba(214, 179, 106, 0.36),
+      0 2px 0 rgba(0, 0, 0, 0.6);
+  }
+}
+
+.game-title__rule {
+  display: block;
+  width: min(260px, 52vw);
+  height: 1px;
+  position: relative;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(214, 179, 106, 0.65) 22%,
+    rgba(236, 227, 207, 0.85) 50%,
+    rgba(214, 179, 106, 0.65) 78%,
+    transparent
+  );
+}
+
+.game-title__rule::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  background: var(--acid);
+  transform: translateX(-50%) rotate(45deg);
+  box-shadow: 0 0 12px rgba(214, 179, 106, 0.8);
+}
+
+.game-title__sub {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  color: rgba(239, 232, 214, 0.56);
+}
+
+.premise {
+  max-width: 46ch;
+  margin: 2px 0 0;
+  color: rgba(239, 232, 214, 0.62);
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+
+.menu-panel {
+  width: 100%;
+  padding: clamp(20px, 3.4vw, 30px);
+}
+
+.menu-panel .menu {
+  margin-top: 0;
+  gap: 12px;
+}
+
+.btn__stack {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+}
+
+.btn__arrow {
+  font-family: var(--mono);
+  font-size: 1.05rem;
+  transition: transform 0.18s var(--ease);
+}
+
+.btn--play:hover .btn__arrow {
+  transform: translateX(4px);
+}
+
+.field__note {
+  margin: 9px 0 0;
+  color: rgba(239, 232, 214, 0.5);
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  line-height: 1.5;
+}
+
+.field__note[data-level="easy"] {
+  color: rgba(127, 183, 176, 0.82);
+}
+
+.field__note[data-level="hard"] {
+  color: rgba(255, 128, 149, 0.82);
+}
+
+.menu-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: rgba(239, 232, 214, 0.3);
+  font-family: var(--mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.menu-foot__dot {
+  width: 3px;
+  height: 3px;
+  background: currentColor;
+}
+
+/* --------------------------------------------------------------------------
+   HUD additions: threat read-out
+   -------------------------------------------------------------------------- */
+
+.threat {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  background: rgba(6, 10, 14, 0.4);
+  transition:
+    border-color 0.2s var(--ease),
+    background 0.2s var(--ease);
+}
+
+/* Inside the HUD it is a status line under the title, not a boxed chip:
+   the actions row keeps its width and the board keeps its height. */
+.hud__title-wrap .threat {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  gap: 7px;
+}
+
+.hud__title-wrap .threat__body {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.hud__title-wrap .threat__label {
+  font-size: 0.54rem;
+  letter-spacing: 0.2em;
+  line-height: 1.35;
+}
+
+.hud__title-wrap .threat__value {
+  font-size: 0.66rem;
+  line-height: 1.35;
+}
+
+.threat__lamp {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(127, 183, 176, 0.55);
+  box-shadow: 0 0 8px rgba(127, 183, 176, 0.45);
+  transition:
+    background 0.2s var(--ease),
+    box-shadow 0.2s var(--ease);
+}
+
+.threat__body {
+  display: grid;
+  gap: 1px;
+  line-height: 1.1;
+}
+
+.threat__label {
+  color: rgba(239, 232, 214, 0.42);
+  font-family: var(--mono);
+  font-size: 0.46rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.threat__value {
+  color: var(--bone-dim);
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.threat[data-state="search"] {
+  border-color: rgba(214, 179, 106, 0.45);
+  background: rgba(214, 179, 106, 0.06);
+}
+
+.threat[data-state="search"] .threat__lamp {
+  background: var(--acid);
+  box-shadow: 0 0 10px rgba(214, 179, 106, 0.7);
+  animation: threat-search 1.4s ease-in-out infinite;
+}
+
+.threat[data-state="search"] .threat__value {
+  color: var(--acid);
+}
+
+.threat[data-state="hunt"] {
+  border-color: rgba(216, 51, 79, 0.6);
+  background: rgba(216, 51, 79, 0.12);
+}
+
+.threat[data-state="hunt"] .threat__lamp {
+  background: #ff5c7a;
+  box-shadow: 0 0 12px rgba(255, 92, 122, 0.9);
+  animation: threat-hunt 0.7s ease-in-out infinite;
+}
+
+.threat[data-state="hunt"] .threat__value {
+  color: #ff8095;
+}
+
+@keyframes threat-search {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes threat-hunt {
+  50% {
+    opacity: 0.3;
+    transform: scale(0.8);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Transient feedback card
+   The alert and the tutorial share one slot above the board, so they can
+   never stack on top of each other.
+   -------------------------------------------------------------------------- */
+
+.stage-alert,
+.tutorial {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  z-index: 5;
+  width: min(440px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  border: 1px solid rgba(214, 179, 106, 0.32);
+  border-left-width: 2px;
+  background: linear-gradient(180deg, rgba(9, 15, 18, 0.97), rgba(5, 9, 12, 0.95));
+  box-shadow: 0 22px 60px -30px #000;
+  backdrop-filter: blur(8px);
+}
+
+.stage-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-left-color: #ff5c7a;
+}
+
+.stage-alert[data-tone="safe"] {
+  border-left-color: var(--plasma);
+}
+
+.stage-alert[data-tone="muted"] {
+  border-left-color: rgba(239, 232, 214, 0.35);
+}
+
+.stage-alert__mark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  transform: rotate(45deg);
+  background: #ff5c7a;
+  box-shadow: 0 0 10px rgba(255, 92, 122, 0.8);
+}
+
+.stage-alert[data-tone="safe"] .stage-alert__mark {
+  background: var(--plasma);
+  box-shadow: 0 0 10px rgba(127, 183, 176, 0.8);
+}
+
+.stage-alert[data-tone="muted"] .stage-alert__mark {
+  background: var(--bone-dim);
+  box-shadow: none;
+}
+
+.stage-alert__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stage-alert__title {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--bone);
+}
+
+.stage-alert__copy {
+  color: rgba(239, 232, 214, 0.66);
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.stage-alert.is-in {
+  animation: alert-in 0.26s var(--ease) both;
+}
+
+@keyframes alert-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.tutorial {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 12px 11px 14px;
+  border-left-color: var(--acid);
+}
+
+.tutorial__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tutorial__step {
+  margin: 0;
+  color: rgba(214, 179, 106, 0.8);
+  font-family: var(--mono);
+  font-size: 0.5rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.tutorial__title {
+  margin: 0;
+  color: var(--bone);
+  font-family: var(--serif);
+  font-size: 0.98rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.tutorial__copy {
+  margin: 1px 0 0;
+  color: rgba(239, 232, 214, 0.66);
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.tutorial__skip {
+  flex: none;
+  align-self: flex-start;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: rgba(239, 232, 214, 0.55);
+  font-family: var(--mono);
+  font-size: 0.5rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.tutorial__skip:hover {
+  border-color: rgba(214, 179, 106, 0.6);
+  color: var(--acid);
+}
+
+.tutorial__skip:focus-visible {
+  outline: 2px solid var(--acid);
+  outline-offset: 2px;
+}
+
+.tutorial.is-in {
+  animation: alert-in 0.3s var(--ease) both;
+}
+
+/*
+ * The card is placed by MenuView.placeFeedbackSlot(): under the measured HUD
+ * on desktop, above the measured touch pad on a phone. The static top is only
+ * the fallback before the first measurement.
+ */
+
+@media (hover: none) and (pointer: coarse) and (orientation: landscape) {
+  .stage-alert,
+  .tutorial {
+    width: min(360px, calc(100vw - 360px));
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Dialogs: story, how-to, settings
+   -------------------------------------------------------------------------- */
+
+.modal--story .modal__inner,
+.modal--howto .modal__inner,
+.modal--settings .modal__inner {
+  width: min(620px, 100%);
+}
+
+.modal--story .modal__body,
+.modal--howto .modal__body {
+  max-height: min(58vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.story__intro,
+.howto__lead {
+  margin: 0 0 16px;
+  color: rgba(239, 232, 214, 0.72);
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+
+.story__steps {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.story__step {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(239, 232, 214, 0.08);
+}
+
+.story__step:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.story__step-index {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(214, 179, 106, 0.4);
+  color: var(--acid);
+  font-family: var(--serif);
+  font-size: 0.86rem;
+  letter-spacing: 0.04em;
+}
+
+.story__step-title {
+  margin: 0 0 3px;
+  font-family: var(--serif);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--bone);
+}
+
+.story__step-copy {
+  margin: 0;
+  color: rgba(239, 232, 214, 0.66);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.story__note,
+.howto__note {
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid rgba(239, 232, 214, 0.08);
+  color: rgba(239, 232, 214, 0.5);
+  font-family: var(--mono);
+  font-size: 0.58rem;
+  line-height: 1.6;
+}
+
+.howto__list {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.howto__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.howto__key {
+  flex: none;
+  display: flex;
+  gap: 3px;
+  min-width: 78px;
+  color: var(--acid);
+}
+
+.howto__key--goal,
+.howto__key--danger {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-size: 1rem;
+}
+
+.howto__key--danger {
+  color: #ff8095;
+}
+
+.howto__title {
+  margin: 0 0 3px;
+  font-family: var(--serif);
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--bone);
+}
+
+.howto__copy {
+  margin: 0;
+  color: rgba(239, 232, 214, 0.66);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 14px 0;
+  border-top: 1px solid rgba(239, 232, 214, 0.08);
+}
+
+.settings__row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.settings__title {
+  margin: 0 0 3px;
+  font-family: var(--serif);
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--bone);
+}
+
+.settings__copy {
+  margin: 0;
+  color: rgba(239, 232, 214, 0.58);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.settings__note {
+  margin: 14px 0 0;
+  min-height: 1em;
+  color: var(--plasma);
+  font-family: var(--mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+}
+
+/* --------------------------------------------------------------------------
+   Touch dash button mirrors the Ruée state
+   -------------------------------------------------------------------------- */
+
+.touch__btn--dash {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+}
+
+.touch__dash-label {
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.touch__dash-state {
+  font-size: 0.48rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(239, 232, 214, 0.55);
+}
+
+.touch__btn--dash[data-state="ready"] {
+  border-color: rgba(214, 179, 106, 0.85);
+  background: rgba(214, 179, 106, 0.2);
+  box-shadow: 0 0 18px -4px rgba(214, 179, 106, 0.55);
+}
+
+.touch__btn--dash[data-state="ready"] .touch__dash-state {
+  color: rgba(214, 179, 106, 0.9);
+}
+
+.touch__btn--dash[data-state="cooling"] {
+  border-color: rgba(239, 232, 214, 0.18);
+  background: rgba(6, 10, 14, 0.55);
+  color: rgba(239, 232, 214, 0.5);
+}
+
+.touch__btn--dash[data-state="active"] {
+  border-color: #ffcfac;
+  background: rgba(255, 207, 172, 0.24);
+  color: #fff2e2;
+}
+
+/* --------------------------------------------------------------------------
+   Playing never scrolls the page
+   -------------------------------------------------------------------------- */
+
+body[data-screen="stage"] {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* --------------------------------------------------------------------------
+   Compact layouts
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  .hud {
+    gap: 10px;
+  }
+
+  .hud__title-wrap {
+    min-width: 0;
+  }
+
+  .hud__actions {
+    gap: 6px;
+  }
+
+  .threat {
+    padding: 6px 8px;
+  }
+}
+
+@media (max-width: 720px) {
+  .screen--menu {
+    max-width: 100%;
+  }
+
+  .game-title__word {
+    font-size: clamp(2.1rem, 11vw, 3rem);
+  }
+
+  .premise {
+    max-width: none;
+    font-size: 0.8rem;
+  }
+}
+
+/* Too short for the title block: give the panel the room instead. */
+@media (max-height: 720px) {
+  .title-block {
+    gap: 6px;
+  }
+
+  .premise {
+    display: none;
+  }
+
+  .game-title__word {
+    font-size: clamp(1.9rem, 7vw, 2.8rem);
+  }
+}
+
+@media (max-height: 640px) {
+  .title-block__kicker,
+  .menu-foot {
+    display: none;
+  }
+}
+
+/* Portrait phones: keep the two utility rows readable. */
+@media (max-width: 420px) {
+  .menu__row--tools .btn {
+    font-size: 0.55rem;
+    letter-spacing: 0.06em;
+    padding-inline: 8px;
+  }
+
+  .settings__row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .settings__row .btn {
+    width: 100%;
+  }
+}
+
+/* Landscape phones hide the title block to save height, but the threat
+   read-out is gameplay information: it stays, without the headline. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .hud__title-wrap {
+    display: block;
+    min-width: 0;
+  }
+
+  .hud__title-wrap > .label,
+  .hud__title-wrap > .hud__title,
+  .hud__title-wrap > .hud__objective {
+    display: none;
+  }
+
+  .hud__title-wrap .threat {
+    margin-top: 0;
+  }
+}
+
+/* Phones: the tip is a one-line nudge above the board. The full wording
+   lives in "Comment jouer", and the title is enough while playing. */
+@media (hover: none) and (pointer: coarse) and (orientation: portrait) {
+  .tutorial {
+    padding: 8px 8px 8px 11px;
+    gap: 8px;
+  }
+
+  .tutorial__body {
+    gap: 0;
+  }
+
+  .tutorial__step,
+  .tutorial__copy {
+    display: none;
+  }
+
+  .tutorial__title {
+    font-size: 0.78rem;
+    line-height: 1.25;
+  }
+
+  .tutorial__skip {
+    padding: 4px 7px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Chapter II — the cemetery
+   Additions on top of the 2.0 layer: the chapter title card, the relic chip,
+   the chapter reward line and the cemetery section of the story dialog.
+--------------------------------------------------------------------------- */
+
+.chip--relics {
+  border-color: rgba(244, 200, 116, 0.42);
+  background: rgba(244, 200, 116, 0.12);
+  color: #f6dca6;
+}
+
+.stage-chapter {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  pointer-events: none;
+  background: radial-gradient(
+    62% 62% at 50% 46%,
+    rgba(4, 7, 9, 0.62),
+    rgba(2, 3, 4, 0.92)
+  );
+  backdrop-filter: blur(3px);
+}
+
+.stage-chapter[hidden] {
+  display: none;
+}
+
+.stage-chapter__inner {
+  position: relative;
+  max-width: 460px;
+  padding: 30px 34px 26px;
+  border: 1px solid rgba(214, 179, 106, 0.28);
+  background:
+    linear-gradient(180deg, rgba(10, 15, 17, 0.94), rgba(5, 8, 9, 0.96)),
+    radial-gradient(80% 60% at 50% 0%, rgba(214, 179, 106, 0.08), transparent 70%);
+  box-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.65),
+    inset 0 0 0 1px rgba(239, 232, 214, 0.04);
+  text-align: center;
+}
+
+.stage-chapter__inner::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border: 1px solid rgba(239, 232, 214, 0.06);
+  pointer-events: none;
+}
+
+.stage-chapter.is-in .stage-chapter__inner {
+  animation: chapter-in 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stage-chapter__number {
+  display: block;
+  color: rgba(214, 179, 106, 0.85);
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+}
+
+.stage-chapter__title {
+  margin: 8px 0 10px;
+  color: var(--bone);
+  font-family: var(--serif);
+  font-size: clamp(1.7rem, 5vw, 2.4rem);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.05;
+  text-shadow: 0 0 40px rgba(190, 208, 207, 0.18);
+}
+
+.stage-chapter__copy {
+  margin: 0 auto;
+  max-width: 34ch;
+  color: var(--bone-dim);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+.stage-chapter__stage {
+  display: block;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(239, 232, 214, 0.08);
+  color: rgba(239, 232, 214, 0.45);
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+@keyframes chapter-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+.stage-result__reward {
+  margin: 10px 0 0;
+  color: #f0d9a4;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.stage-result__reward[hidden] {
+  display: none;
+}
+
+.story__chapter {
+  margin: 26px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(239, 232, 214, 0.08);
+  color: rgba(214, 179, 106, 0.9);
+  font-family: var(--mono);
+  font-size: 0.63rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.story__chapter--cemetery {
+  border-top-color: rgba(158, 137, 236, 0.22);
+  color: rgba(190, 176, 246, 0.9);
+}
+
+.story__steps--cemetery .story__step-index {
+  border-color: rgba(158, 137, 236, 0.4);
+  color: rgba(206, 194, 250, 0.95);
+}
+
+.leaderboard__group h3 + .leaderboard__list,
+.leaderboard__group h3 + .leaderboard__empty {
+  margin-top: 8px;
+}
+
+@media (max-width: 640px) {
+  .stage-chapter__inner {
+    padding: 22px 20px 20px;
+  }
+
+  .result-stats--campaign {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .stage-chapter__copy {
+    font-size: 0.8rem;
+  }
+
+  .story__chapter {
+    margin-top: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-chapter.is-in .stage-chapter__inner {
+    animation: none;
+  }
+}
+
+.story__chapter--laboratory {
+  border-top-color: rgba(112, 214, 168, 0.24);
+  color: rgba(150, 232, 190, 0.92);
+}
+
+.story__chapter--arctic {
+  border-top-color: rgba(158, 210, 236, 0.26);
+  color: rgba(186, 226, 244, 0.94);
+}
+
+.story__steps--arctic .story__step-index {
+  border-color: rgba(158, 210, 236, 0.42);
+  color: rgba(200, 234, 248, 0.95);
+}
+
+.story__steps--laboratory .story__step-index {
+  border-color: rgba(112, 214, 168, 0.4);
+  color: rgba(164, 238, 198, 0.95);
+}
+
+.howto__key--relic {
+  border-color: rgba(244, 200, 116, 0.45);
+  background: rgba(244, 200, 116, 0.1);
+  color: #f4d79a;
+}
+
+.howto__key--lab {
+  border-color: rgba(112, 214, 168, 0.45);
+  background: rgba(112, 214, 168, 0.1);
+  color: #a4eec6;
+}
+
+.howto__key--arctic {
+  border-color: rgba(158, 210, 236, 0.5);
+  background: rgba(158, 210, 236, 0.12);
+  color: #d2f0fb;
 }

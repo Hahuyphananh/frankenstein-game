@@ -153,6 +153,40 @@ export function buildDashField(maze, origin) {
   return distances;
 }
 
+/**
+ * One BFS field at a time, remembered per target tile. Patrol enemies use it
+ * to walk toward a waypoint, the Creature or a lost trail without rebuilding
+ * the same field every frame.
+ */
+export class FieldCache {
+  constructor(maze) {
+    this.maze = maze;
+    this.key = null;
+    this.field = null;
+  }
+
+  for(tile) {
+    if (!tile) return null;
+    const key = `${tile.col},${tile.row}`;
+    if (key !== this.key || !this.field) {
+      this.field = buildDistanceField(this.maze, tile);
+      this.key = key;
+    }
+    return this.field;
+  }
+
+  distanceAt(tile) {
+    const field = this.for(tile);
+    if (!field || !tile) return -1;
+    return fieldDistance(field, this.maze, tile.col, tile.row);
+  }
+
+  clear() {
+    this.key = null;
+    this.field = null;
+  }
+}
+
 export function maxDistanceInRange(maze, field, start, depth) {
   if (depth <= 0) return fieldDistance(field, maze, start.col, start.row);
 

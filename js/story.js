@@ -566,6 +566,9 @@ export class PlayerCreature extends StoryCreature {
     this.nextDirection = null;
     this.dashDirection = null;
     this.dashCooldownFor = 0;
+    // Set by the Arctic when the Creature steps onto a frozen lake: one
+    // extra tile of momentum, then control returns.
+    this.slipFor = 0;
   }
 
   reset() {
@@ -573,6 +576,7 @@ export class PlayerCreature extends StoryCreature {
     this.nextDirection = null;
     this.dashDirection = null;
     this.dashCooldownFor = 0;
+    this.slipFor = 0;
   }
 
   /** The duel dash is manual: Space starts it, never the automatic AI loop. */
@@ -632,6 +636,14 @@ export class PlayerCreature extends StoryCreature {
     }
 
     const wanted = this.nextDirection;
+    // Ice: keep the old heading for one more tile. The queued turn is kept
+    // and applied at the next centre, so steering stays predictable.
+    if (!this.dashing && this.slipFor > 0 && this.direction) {
+      this.slipFor -= 1;
+      this.nextDirection = wanted;
+      if (canMove(this.maze, this.col, this.row, this.direction)) return;
+    }
+
     if (wanted && canMove(this.maze, this.col, this.row, wanted)) {
       this.direction = wanted;
       this.nextDirection = null;
