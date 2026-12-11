@@ -8,7 +8,9 @@
  * keyboard uses, so the game rules stay in one place.
  *
  * Mouse drags use the same swipe logic, which makes the controls usable on
- * convertible laptops without a separate code path.
+ * convertible laptops without a separate code path. A plain click or tap on
+ * the board is reported through onTap, so a player who clicks instead of
+ * dragging still steers.
  */
 
 /**
@@ -17,6 +19,9 @@
  * become a twitch or a drag.
  */
 export const SWIPE_THRESHOLD = Object.freeze({ min: 20, max: 32, ratio: 0.055 });
+
+/** Movement under this many pixels is a click/tap, not a swipe. */
+const TAP_TOLERANCE = 10;
 
 /** Short, low-amplitude taps so the pad confirms input without buzzing. */
 const HAPTICS = Object.freeze({ direction: 8, dash: 24, pause: 16, minInterval: 45 });
@@ -66,6 +71,7 @@ export class TouchControls {
     onDirection,
     onDash,
     onPause,
+    onTap = null,
     isActive = () => true,
     haptics = true,
     threshold = null,
@@ -74,6 +80,7 @@ export class TouchControls {
     this.onDirection = onDirection;
     this.onDash = onDash;
     this.onPause = onPause;
+    this.onTap = onTap;
     this.isActive = isActive;
     this.haptics = haptics !== false;
     // A caller-supplied threshold wins; otherwise it follows the viewport and
@@ -87,18 +94,31 @@ export class TouchControls {
     this.pointerId = null;
     this.originX = 0;
     this.originY = 0;
+    this.pressX = 0;
+    this.pressY = 0;
+    this.dragged = false;
 
     this.handlePointerDown = (event) => {
-      if (this.pointerId !== null || event.button > 0) return;
+      if (event.button > 0) return;
       if (!this.isActive() || isInteractive(event.target)) return;
       if (this.fixedThreshold === null) this.threshold = swipeThresholdFor(this.root);
+      // A new press always starts a fresh gesture, even if the release of the
+      // previous one was never delivered (for example outside the window).
       this.pointerId = event.pointerId;
       this.originX = event.clientX;
       this.originY = event.clientY;
+      this.pressX = event.clientX;
+      this.pressY = event.clientY;
+      this.dragged = false;
     };
 
     this.handlePointerMove = (event) => {
       if (event.pointerId !== this.pointerId) return;
+      // Self-heal a missed pointerup so swipes never stay silently disabled.
+      if (event.pointerType === 'mouse' && event.buttons === 0) {
+        this.pointerId = null;
+        return;
+      }
 
       const dx = event.clientX - this.originX;
       const dy = event.clientY - this.originY;
@@ -106,6 +126,7 @@ export class TouchControls {
 
       this.originX = event.clientX;
       this.originY = event.clientY;
+      this.dragged = true;
       if (!this.isActive()) return;
 
       event.preventDefault();
@@ -116,8 +137,16 @@ export class TouchControls {
     };
 
     this.handlePointerEnd = (event) => {
-      if (event.pointerId !== this.pointerId) return;
+      // Window blur has no pointerId and must always clear the gesture.
+      if (event?.pointerId !== undefined && event.pointerId !== this.pointerId) return;
+      const wasTap =
+        event?.type === 'pointerup' &&
+        !this.dragged &&
+        typeof this.onTap === 'function' &&
+        Math.hypot(event.clientX - this.pressX, event.clientY - this.pressY) <= TAP_TOLERANCE;
       this.pointerId = null;
+      this.dragged = false;
+      if (wasTap && this.isActive()) this.onTap(event.clientX, event.clientY);
     };
 
     this.handleDirectionClick = (event) => {
@@ -144,15 +173,17 @@ export class TouchControls {
     root.addEventListener('pointermove', this.handlePointerMove, { passive: false });
     root.addEventListener('pointerup', this.handlePointerEnd);
     root.addEventListener('pointercancel', this.handlePointerEnd);
+    window.addEventListener('blur', this.handlePointerEnd);
 
-    // Buttons answer on pointerdown so a tap never waits for the browser's
-    // tap delay; click stays bound for keyboard activation.
+    // Buttons answer on pointerdown so a tap or a mouse click never waits for
+    // the browser's click delay; click stays bound for keyboard activation.
     this.buttonListeners = [];
     const bindPress = (buttons, handler) => {
       for (const button of buttons) {
         const onPointerDown = (event) => {
-          if (event.pointerType === 'mouse') return;
-          event.preventDefault();
+          // Suppress the synthetic mouse events on touch only: preventing a
+          // mouse pointerdown would also cost the button its focus state.
+          if (event.pointerType !== 'mouse') event.preventDefault();
           handler(event);
         };
         const onClick = (event) => {
@@ -203,6 +234,7 @@ export class TouchControls {
     this.root.removeEventListener('pointermove', this.handlePointerMove);
     this.root.removeEventListener('pointerup', this.handlePointerEnd);
     this.root.removeEventListener('pointercancel', this.handlePointerEnd);
+    window.removeEventListener('blur', this.handlePointerEnd);
     for (const { button, onPointerDown, onClick } of this.buttonListeners) {
       button.removeEventListener('pointerdown', onPointerDown);
       button.removeEventListener('click', onClick);

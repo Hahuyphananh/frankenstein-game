@@ -33,6 +33,32 @@ test('normal movement stops at a wall instead of entering it', () => {
   assert.equal(isWalkableTile(maze, creature.col, creature.row), true);
 });
 
+test('a turn tapped just after a junction is taken at once, not a tile later', () => {
+  const maze = buildMaze([
+    '#####',
+    '#...#',
+    '#.#.#',
+    '#...#',
+    '#####',
+  ]);
+  const creature = new PlayerCreature({
+    maze,
+    spawn: { col: 1, row: 1 },
+    profile: { ...PLAYER_CREATURE_PROFILE, speed: 5.2 },
+  });
+
+  creature.requestDirection('right');
+  creature.update(0.03, {});
+  assert.ok(creature.offset > 0.05 && creature.offset < 0.4, 'a fraction into the step');
+
+  creature.requestDirection('down');
+  assert.equal(creature.direction.name, 'down', 'the late tap steers immediately');
+  assert.equal(creature.offset, 0, 'the Creature snaps back to the junction');
+  assert.equal(creature.col, 1);
+  assert.equal(creature.row, 1);
+  assert.equal(isWalkableTile(maze, creature.col, creature.row), true);
+});
+
 test('a dash breaks the wall in front and then keeps moving', () => {
   const { maze, creature } = creatureAtOne();
   creature.direction = { x: 1, y: 0, name: 'right' };

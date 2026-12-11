@@ -271,6 +271,7 @@ export class Game {
       onDirection: (direction) => this.handleDirection(direction),
       onDash: () => this.handleDash(),
       onPause: () => this.togglePause(),
+      onTap: (x, y) => this.handleTap(x, y),
       isActive: () => this.screen === 'stage' && this.stageStatus === 'playing',
     });
 
@@ -755,7 +756,7 @@ export class Game {
     for (const door of objective.doorTiles) {
       this.maze.tiles[door.row][door.col] = TILE.EMPTY;
     }
-    this.renderer.refreshMaze();
+    this.renderer.invalidateMaze();
     this.renderer.gateEffect(objective.doorTiles);
     this.audio.play('gate');
 
@@ -1874,6 +1875,43 @@ export class Game {
     this.creature?.requestDirection(direction);
   }
 
+  /**
+   * A click or tap on the board steers toward the clicked side of the
+   * Creature. Mouse players click instead of dragging, and a plain click used
+   * to do nothing at all, which read as a dropped input.
+   */
+  handleTap(clientX, clientY) {
+    const creature = this.creature;
+    if (this.stageStatus !== 'playing' || !creature) return;
+
+    const camera = this.renderer.camera;
+    // Only clicks on the board steer; the HUD keeps its own clicks.
+    if (
+      clientX < camera.x ||
+      clientX > camera.x + camera.width ||
+      clientY < camera.y ||
+      clientY > camera.y + camera.height
+    ) {
+      return;
+    }
+
+    const point = camera.toScreen(creature.x, creature.y);
+    const dx = clientX - point.x;
+    const dy = clientY - point.y;
+    // A click on the Creature itself is not a direction.
+    if (Math.hypot(dx, dy) < camera.cell * 0.6) return;
+
+    this.handleDirection(
+      Math.abs(dx) > Math.abs(dy)
+        ? dx > 0
+          ? 'right'
+          : 'left'
+        : dy > 0
+          ? 'down'
+          : 'up',
+    );
+  }
+
   handleDash() {
     if (this.stageStatus !== 'playing') return;
 
@@ -2399,13 +2437,16 @@ export class Game {
   /** Terrain changed; refresh the layers and the cached BFS fields. */
   wallBroken(wall) {
     this.maze.tiles[wall.row][wall.col] = TILE.EMPTY;
-    this.renderer.refreshMaze();
+    // Deferred: the baked layers are rebuilt once before the next frame, so
+    // a dash that breaks several walls cannot stall the simulation.
+    this.renderer.invalidateMaze();
     this.renderer.wallBreakEffect(wall.col, wall.row);
     this.creature?.invalidatePathing();
     this.player?.invalidatePathing();
     this.player?.clone?.invalidatePathing();
     this.story?.invalidatePathing();
     for (const guard of this.guards) guard.invalidatePathing?.();
+    this.boss?.invalidatePathing?.();
     this.audio.play('shatter');
   }
 

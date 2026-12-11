@@ -40,6 +40,13 @@ const OPPOSITE = Object.freeze({
   right: 'left',
 });
 
+/**
+ * How far past a junction a tap can still take the turn, in tiles. Without
+ * this window a turn tapped a few pixels late waits for the next junction,
+ * which players read as the input being dropped.
+ */
+const LATE_TURN_WINDOW = 0.4;
+
 function pick(list, rng) {
   if (!list.length) return null;
   return list[Math.min(list.length - 1, Math.floor(rng() * list.length))];
@@ -627,6 +634,24 @@ export class PlayerCreature extends StoryCreature {
       this.cancelDash();
     }
     this.nextDirection = direction;
+
+    // Cornering: take a turn tapped just after a junction right away instead
+    // of one whole tile later. The target tile is checked first, so this can
+    // never put the Creature inside a wall.
+    if (
+      !this.dashing &&
+      this.slipFor <= 0 &&
+      this.offset > 0 &&
+      this.offset <= LATE_TURN_WINDOW &&
+      this.direction &&
+      direction.name !== this.direction.name &&
+      canMove(this.maze, this.col, this.row, direction)
+    ) {
+      this.offset = 0;
+      this.direction = direction;
+      this.nextDirection = null;
+      this.moving = false;
+    }
   }
 
   chooseDirection() {

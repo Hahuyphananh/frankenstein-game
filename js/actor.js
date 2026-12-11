@@ -82,10 +82,12 @@ export class GridActor {
 
       // Collision is authoritative here. A dash may have removed the wall
       // before this step; if it did not, the actor stops at the wall instead
-      // of ever entering a solid tile.
+      // of ever entering a solid tile. The offset is cleared too, so nobody
+      // can be left stranded halfway into a wall when a route goes stale.
       const nextCol = this.col + this.direction.x;
       const nextRow = this.row + this.direction.y;
       if (!isWalkableTile(this.maze, nextCol, nextRow)) {
+        this.offset = 0;
         this.direction = null;
         break;
       }

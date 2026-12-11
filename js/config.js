@@ -53,12 +53,12 @@ export const CREATURE_RULES = Object.freeze({
   hitDistance: 0.7,
 });
 
-/** The player-controlled Creature: a short straight dash through up to four walls. */
+/** The player-controlled Creature: a long straight dash through up to four walls. */
 export const PLAYER_CREATURE_PROFILE = Object.freeze({
   strategy: 'evade',
   dashCooldown: 5,
-  dashDuration: 0.65,
-  dashMultiplier: 2.2,
+  dashDuration: 1.1,
+  dashMultiplier: 2.8,
   destroyWalls: true,
   dashMaxWalls: 4,
 });

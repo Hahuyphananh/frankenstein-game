@@ -118,6 +118,8 @@ export class StageRenderer {
       dashColor: 'rgba(214, 179, 106, 0.8)',
     };
     this.backdrop = null;
+    this.moonGlow = null;
+    this.bolts = null;
     this.floorLayer = null;
     this.wallLayer = null;
     this.effects = [];
@@ -136,6 +138,10 @@ export class StageRenderer {
       });
     });
     this.lampCells = collectLampCells(this.maze);
+    // A wall break mid-dash must not rebuild the two baked layers inside the
+    // simulation step: it is marked dirty and rebuilt once, before the next
+    // frame is drawn.
+    this.mazeDirty = false;
 
     this.particles = Array.from({ length: 46 }, () => ({
       x: Math.random(),
@@ -226,6 +232,8 @@ export class StageRenderer {
 
   /** Rebuild terrain after a dash breaks a wall. */
   refreshMaze() {
+    this.mazeDirty = false;
+    this.bolts = null;
     this.wallCells = [];
     this.maze.tiles.forEach((row, r) => {
       row.forEach((tile, c) => {
@@ -235,6 +243,15 @@ export class StageRenderer {
     this.lampCells = collectLampCells(this.maze);
     this.buildFloorLayer();
     this.buildWallLayer();
+  }
+
+  /**
+   * Terrain changed during the simulation. The baked floor and wall layers are
+   * rebuilt once before the next frame instead of synchronously inside the
+   * step, so a dash that breaks several walls never stalls the game loop.
+   */
+  invalidateMaze() {
+    this.mazeDirty = true;
   }
 
   setPlayer(player) {
@@ -492,16 +509,22 @@ export class StageRenderer {
   /** Keep the board clear of the HUD and the touch controls. */
   computeCamera() {
     const stage = this.screen === 'stage';
+    // The board keeps the framing it shipped with. The measured HUD edge may
+    // push it down, but never past the old fixed inset by more than a hair:
+    // letting a tall HUD reserve whatever it liked is what made the map look
+    // so much smaller than before. 84px below is the original command-bar
+    // allowance; touch controls still get their real height.
     const insets = stage
       ? {
-          // 150px keeps the HUD and the tutorial/alert card clear of the
-          // top rows; the card sits at 72px and is ~70px tall.
-          top: Math.max(Math.min(150, Math.round(this.height * 0.2)), this.hudInset + 12),
+          top: Math.max(
+            Math.min(132, Math.round(this.height * 0.18)),
+            Math.min(this.hudInset + 12, 140),
+          ),
           right: Math.max(20, this.touchInsetRight + 12),
           // In side layout the controls sit in the margins, so the board may
           // use the full height instead of reserving room below it.
           bottom: Math.max(
-            this.sideLayout ? 12 : Math.min(140, Math.round(this.height * 0.12) + 24),
+            this.sideLayout ? 12 : Math.min(84, Math.round(this.height * 0.12)),
             this.touchInset + 12,
           ),
           left: Math.max(20, this.touchInsetLeft + 12),
@@ -513,9 +536,10 @@ export class StageRenderer {
       viewportHeight: this.height,
       columns: this.maze.columns,
       rows: this.maze.rows,
-      maxCell: stage ? 40 : 44,
+      maxCell: 44,
       insets,
     });
+    this.bolts = null;
   }
 
   buildBackdrop() {
@@ -552,6 +576,21 @@ export class StageRenderer {
     );
     gradient.addColorStop(1, '#020304');
     this.backdrop = gradient;
+
+    // One gradient per resize instead of one per frame: this fills the whole
+    // canvas every frame and was pure allocation churn.
+    const moonRadius = Math.max(this.width, this.height) * 0.42;
+    const moon = this.ctx.createRadialGradient(
+      this.width * 0.78,
+      this.height * 0.08,
+      0,
+      this.width * 0.78,
+      this.height * 0.08,
+      moonRadius,
+    );
+    moon.addColorStop(0, 'rgba(190, 208, 207, 0.07)');
+    moon.addColorStop(1, 'rgba(190, 208, 207, 0)');
+    this.moonGlow = moon;
   }
 
   buildFloorLayer() {
@@ -1812,6 +1851,8 @@ export class StageRenderer {
   drawWorld() {
     const { ctx } = this;
 
+    if (this.mazeDirty) this.refreshMaze();
+
     ctx.fillStyle = this.backdrop;
     ctx.fillRect(0, 0, this.width, this.height);
     this.drawMoonGlow();
@@ -1867,18 +1908,8 @@ export class StageRenderer {
 
   drawMoonGlow() {
     const { ctx } = this;
-    const radius = Math.max(this.width, this.height) * 0.42;
-    const gradient = ctx.createRadialGradient(
-      this.width * 0.78,
-      this.height * 0.08,
-      0,
-      this.width * 0.78,
-      this.height * 0.08,
-      radius,
-    );
-    gradient.addColorStop(0, 'rgba(190, 208, 207, 0.07)');
-    gradient.addColorStop(1, 'rgba(190, 208, 207, 0)');
-    ctx.fillStyle = gradient;
+    if (!this.moonGlow) return;
+    ctx.fillStyle = this.moonGlow;
     ctx.fillRect(0, 0, this.width, this.height);
   }
 
@@ -2187,32 +2218,19 @@ export class StageRenderer {
   }
 
   drawBolts() {
-    const { cell, x, y } = this.camera;
+    const { cell } = this.camera;
     if (!cell) return;
 
-    const { ctx, maze } = this;
+    // The street dots only move when the camera or the terrain does, so the
+    // hundreds of arcs are baked once instead of every frame.
+    if (!this.bolts) this.buildBolts();
+    const { ctx } = this;
     const stage = this.screen === 'stage';
-    const dot = Math.max(1, Math.round(cell * 0.075));
-    const bolts = new Path2D();
-    const powerCells = [];
-
-    maze.tiles.forEach((row, r) => {
-      row.forEach((tile, c) => {
-        const cx = x + c * cell + cell / 2;
-        const cy = y + r * cell + cell / 2;
-        if (tile === TILE.PELLET) {
-          bolts.moveTo(cx + dot, cy);
-          bolts.arc(cx, cy, dot, 0, TAU);
-        } else if (tile === TILE.POWER) {
-          powerCells.push({ cx, cy });
-        }
-      });
-    });
 
     ctx.fillStyle = stage ? 'rgba(216, 200, 168, 0.58)' : 'rgba(216, 200, 168, 0.18)';
-    ctx.fill(bolts);
+    ctx.fill(this.bolts.path);
 
-    for (const { cx, cy } of powerCells) {
+    for (const { cx, cy } of this.bolts.powerCells) {
       const radius = Math.max(1.5, cell * 0.2 * (1 + 0.16 * Math.sin(this.time * 2.1)));
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, TAU);
@@ -2225,6 +2243,28 @@ export class StageRenderer {
       ctx.lineWidth = 1;
       ctx.stroke();
     }
+  }
+
+  buildBolts() {
+    const { cell, x, y } = this.camera;
+    const dot = Math.max(1, Math.round(cell * 0.075));
+    const path = new Path2D();
+    const powerCells = [];
+
+    this.maze.tiles.forEach((row, r) => {
+      row.forEach((tile, c) => {
+        const cx = x + c * cell + cell / 2;
+        const cy = y + r * cell + cell / 2;
+        if (tile === TILE.PELLET) {
+          path.moveTo(cx + dot, cy);
+          path.arc(cx, cy, dot, 0, TAU);
+        } else if (tile === TILE.POWER) {
+          powerCells.push({ cx, cy });
+        }
+      });
+    });
+
+    this.bolts = { path, powerCells };
   }
 
   drawParticles() {
