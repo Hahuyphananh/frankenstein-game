@@ -12,6 +12,10 @@ export const TUTORIAL_COOKIE = 'frankenstein_tutorial_v1';
 export const PROGRESS_COOKIE = 'frankenstein_progress_v1';
 // Campaign XP, completed chapters and achievements.
 export const REWARDS_COOKIE = 'frankenstein_rewards_v1';
+// Endless Hunt and Daily Challenge records. Purely local to this device.
+export const MODE_COOKIE = 'frankenstein_modes_v1';
+// Equipped cosmetic slots and optional rewarded-ad unlocks.
+export const COSMETICS_COOKIE = 'frankenstein_cosmetics_v1';
 // v2: records now time a three-stage campaign, so single-stage times from v1
 // are no longer comparable and start a fresh board.
 export const LEADERBOARD_COOKIE_PREFIX = 'frankenstein_leaderboard_v2_';
@@ -422,7 +426,9 @@ export const CHAPTERS = Object.freeze([
           ice: 14,
           thinIce: 5,
           shelters: 3,
-          storm: Object.freeze({ period: 16, active: 5, warning: 3 }),
+          // Longer clear windows and a longer warning keep the first storm
+          // readable; the Arctic stays hard through navigation and objectives.
+          storm: Object.freeze({ period: 20, active: 4.5, warning: 3.5 }),
           relicLabel: 'carte',
           relicPlural: 'cartes',
           title: 'Trouver la route de la mer',
@@ -451,7 +457,7 @@ export const CHAPTERS = Object.freeze([
           ice: 20,
           thinIce: 8,
           shelters: 3,
-          storm: Object.freeze({ period: 15, active: 5.5, warning: 2.5 }),
+          storm: Object.freeze({ period: 18, active: 5, warning: 3 }),
           relicLabel: 'carte',
           relicPlural: 'cartes',
           title: 'Rejoindre l’expédition',
@@ -480,7 +486,7 @@ export const CHAPTERS = Object.freeze([
           ice: 24,
           thinIce: 10,
           shelters: 4,
-          storm: Object.freeze({ period: 14, active: 6, warning: 2 }),
+          storm: Object.freeze({ period: 16, active: 5.5, warning: 3 }),
           relicLabel: 'carte',
           relicPlural: 'cartes',
           title: 'Atteindre le navire',

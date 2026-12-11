@@ -4,6 +4,21 @@ import {
   loadAnalyticsConsent,
   saveAnalyticsConsent,
 } from './analytics.js';
+import { AdService } from './ads/index.js';
+import {
+  cosmeticById,
+  cosmeticCatalog,
+  creatureFilter,
+  dashColor,
+  equipCosmetic,
+  unlockCosmetic,
+} from './cosmetics.js';
+import { PORTAL_CONFIG } from './portal-config.js';
+import {
+  shareText as buildShareText,
+  shareUrl as buildShareUrl,
+  trafficSource as detectTrafficSource,
+} from './share.js';
 import {
   CAMPAIGN_STAGES,
   CHAPTERS,
@@ -40,17 +55,32 @@ import {
   restoreMaze,
 } from './maze.js';
 import { MenuView } from './menu.js';
-import { RunTimer } from './timer.js';
+import {
+  dailyChallengeFor,
+  dailyResetAt,
+  dailyScore,
+  endlessArenaForRun,
+  endlessScore,
+  endlessTierFor,
+} from './modes.js';
+import { RunTimer, formatRunTime } from './timer.js';
 import { TouchControls } from './touch.js';
 import {
   awardChapterWin,
   clearTutorialState,
   fastestTimeForDifficulty,
+  loadCosmetics,
   loadLeaderboard,
+  loadModeState,
   loadPlayerName,
+  loadRewards,
+  loadProgress,
   loadTutorialState,
   markChapterComplete,
+  recordDailyRun,
+  recordEndlessRun,
   recordLeaderboardRun,
+  saveCosmetics,
   savePlayerName,
   saveTutorialState,
 } from './storage.js';
@@ -168,6 +198,7 @@ export class Game {
     // Do Not Track / Global Privacy Control win over any stored choice.
     this.consent = analyticsOptedOut() ? 'denied' : loadAnalyticsConsent();
     this.analytics = new Analytics({ consent: this.consent });
+    this.tutorialStartedAt = 0;
     this.bestTimeMs = null;
     this.mapIndex = 0;
     this.currentMap = null;
@@ -191,9 +222,29 @@ export class Game {
     this.campaign = null;
     this.pendingNextStage = false;
     this.totalTimeMs = 0;
+    this.mode = 'campaign';
+    this.modeRun = null;
+    this.modeState = loadModeState();
+    this.modeHudTimer = 0;
+    this.modeTierKey = '';
+    this.cosmetics = loadCosmetics();
+    this.adBusy = false;
+    this.adPausedStage = false;
+    this.ads = new AdService({
+      config: PORTAL_CONFIG.ads,
+      hooks: {
+        pause: () => this.onAdPause(),
+        resume: () => this.onAdResume(),
+      },
+    });
 
     this.view = new MenuView({
       onPlay: () => this.play(),
+      onModes: () => this.showModes(),
+      onModeCampaign: () => this.play(),
+      onModeEndless: () => this.startMode('endless'),
+      onModeDaily: () => this.startMode('daily'),
+      onModesBack: () => this.backToMenu(),
       onPlayAgain: () => this.advance(),
       onRestart: () => this.restart(),
       onBack: () => this.backToMenu(),
@@ -208,6 +259,9 @@ export class Game {
       onConsent: (choice) => this.handleConsent(choice),
       onTutorialSkip: () => this.skipTutorial(),
       onReplayTutorial: () => this.replayTutorialNow(),
+      onCosmetics: () => this.openCosmetics(),
+      onCosmeticAction: (id, action) => this.handleCosmeticAction(id, action),
+      onShareResult: () => this.shareResult(),
     });
 
     this.touch = new TouchControls({
@@ -228,6 +282,15 @@ export class Game {
 
   init() {
     this.view.applySettings(this.settings);
+    this.applyCosmetics();
+    this.view.setSponsor(PORTAL_CONFIG.sponsor);
+    this.trackLanding();
+    this.ads.loadingStart();
+    this.ads.init().then((ready) => {
+      this.ads.loadingStop();
+      if (ready) this.ads.gameplayStop();
+      if (this.view.cosmeticsDialog.open) this.refreshCosmetics();
+    });
     this.view.showScreen('menu');
     this.renderer.setScreen('menu');
     this.keyboard.onKeyDown((event) => this.handleKey(event));
@@ -237,7 +300,11 @@ export class Game {
       window.requestAnimationFrame(() => this.syncStageInsets());
     });
     if (this.consent === null) this.view.showConsentBanner();
-    this.analytics.track('session_start');
+    this.refreshModes();
+    // A UTC day can turn over while the mode screen is open.
+    window.setInterval(() => {
+      if (this.screen === 'modes') this.refreshModes();
+    }, 60000);
     this.loop.start();
   }
 
@@ -247,14 +314,234 @@ export class Game {
     this.audio.play('open');
   }
 
+  /**
+   * Marketing attribution without storing a full referrer URL. Only the
+   * campaign source or the referring hostname leaves the page.
+   */
+  trafficSource() {
+    return detectTrafficSource({
+      href: window.location.href,
+      referrer: document.referrer,
+      hostname: window.location.hostname,
+    });
+  }
+
+  trackLanding() {
+    this.analytics.track('landing_view', { trafficSource: this.trafficSource() });
+  }
+
+  shareUrl() {
+    return buildShareUrl(window.location.href);
+  }
+
+  /** No player name, account or free text is included in a shared result. */
+  shareText(result = this.lastResult) {
+    return buildShareText(result);
+  }
+
+  async shareResult() {
+    const result = this.lastResult;
+    if (!result) return;
+
+    const outcome = await this.view.shareResult(this.shareText(result), this.shareUrl());
+    this.analytics.track('share_result', {
+      mode: result.mode ?? this.mode,
+      outcome: result.outcome,
+      method: outcome.method,
+      shared: outcome.shared,
+    });
+
+    if (outcome.shared) {
+      this.view.setResultShareStatus(
+        outcome.method === 'native'
+          ? 'Résultat partagé.'
+          : 'Résultat copié. Collez-le où vous voulez.',
+      );
+    } else if (outcome.method !== 'cancelled') {
+      this.view.setResultShareStatus(
+        'Partage indisponible dans ce navigateur. Le résultat reste sur cet appareil.',
+      );
+    }
+  }
+
+  /** Cosmetic slots are visual only; no gameplay value is read here. */
+  applyCosmetics() {
+    this.renderer.setCosmetics({
+      creatureFilter: creatureFilter(this.cosmetics),
+      dashColor: dashColor(this.cosmetics),
+    });
+  }
+
+  cosmeticViewModel(status = '') {
+    const rewards = loadRewards();
+    return {
+      items: cosmeticCatalog(this.cosmetics, rewards),
+      xp: rewards.xp,
+      rewardedSupported: this.ads.supported,
+      status,
+    };
+  }
+
+  openCosmetics() {
+    this.view.showCosmetics(this.cosmeticViewModel());
+    this.audio.play('open');
+  }
+
+  refreshCosmetics(status = '') {
+    if (!this.view.cosmeticsDialog.open) return;
+    this.view.renderCosmetics(this.cosmeticViewModel(status));
+  }
+
+  handleCosmeticAction(id, action) {
+    if (action === 'equip') {
+      const next = equipCosmetic(this.cosmetics, id, loadRewards());
+      if (!next) {
+        this.refreshCosmetics('Cette apparence n’est pas encore débloquée.');
+        return;
+      }
+      this.cosmetics = next;
+      saveCosmetics(this.cosmetics);
+      this.applyCosmetics();
+      this.analytics.track('cosmetic_equipped', {
+        cosmeticId: id,
+        slot: cosmeticById(id)?.slot ?? '',
+      });
+      this.refreshCosmetics('Apparence équipée.');
+      this.audio.play('confirm');
+      return;
+    }
+
+    if (action === 'rewarded') this.unlockCosmeticWithAd(id);
+  }
+
+  /** A rewarded unlock is granted only after the SDK's completion callback. */
+  async unlockCosmeticWithAd(id) {
+    if (this.adBusy) return;
+    const cosmetic = cosmeticById(id);
+    if (!cosmetic?.requirement?.rewarded) return;
+    if (!this.ads.supported) {
+      this.refreshCosmetics('La publicité n’est pas disponible sur cette version.');
+      return;
+    }
+
+    this.adBusy = true;
+    // The dialog is a top-layer element; close it so the blocking ad overlay
+    // is visible and the player cannot click through the request.
+    this.view.cosmeticsDialog.close();
+    this.view.showAdOverlay();
+    let status = '';
+    try {
+      const result = await this.ads.requestRewarded('cosmetic');
+      this.analytics.track('ad_rewarded', {
+        placement: 'cosmetic',
+        completed: result.completed,
+        reason: result.reason,
+        provider: this.ads.providerId,
+      });
+
+      if (!result.completed) {
+        status = 'La publicité n’a pas été terminée. Aucun déblocage.';
+        return;
+      }
+
+      const next = unlockCosmetic(this.cosmetics, id);
+      if (!next) {
+        status = 'Ce déblocage n’est pas disponible.';
+        return;
+      }
+      this.cosmetics = next;
+      saveCosmetics(this.cosmetics);
+      this.applyCosmetics();
+      this.analytics.track('cosmetic_unlocked', {
+        cosmeticId: id,
+        slot: cosmetic.slot,
+        provider: this.ads.providerId,
+      });
+      status = 'Apparence débloquée. Vous pouvez l’équiper.';
+      this.audio.play('confirm');
+    } catch (error) {
+      console.warn('[FRANKENSTEIN] Rewarded cosmetic failed.', error);
+      status = 'La publicité n’a pas pu être affichée. Aucun déblocage.';
+    } finally {
+      this.adBusy = false;
+      this.onAdResume();
+      this.view.hideAdOverlay();
+      this.view.showCosmetics(this.cosmeticViewModel(status));
+    }
+  }
+
+  /** Portal pause: stop the clock, freeze actors and mute the game. */
+  onAdPause() {
+    if (this.adPausedStage) return;
+    this.adPausedStage = this.stageStatus === 'playing';
+    if (this.adPausedStage) {
+      this.stageStatus = 'ad';
+      this.runTimer.pause();
+      this.freezeActors();
+      this.syncTouchControls();
+      this.ads.gameplayStop();
+    }
+    this.audio.setEnabled(false);
+  }
+
+  /** Portal resume: restore the exact state the ad interrupted. */
+  onAdResume() {
+    if (this.adPausedStage) {
+      this.adPausedStage = false;
+      if (this.screen === 'stage') {
+        this.stageStatus = 'playing';
+        this.runTimer.resume();
+        this.syncTouchControls();
+        this.ads.gameplayStart();
+      }
+    }
+    this.audio.setEnabled(this.settings.sound);
+    this.view.hideAdOverlay();
+  }
+
+  /**
+   * Interstitials are requested only from a result screen, never while the
+   * player can move. A failure or frequency cap simply continues the flow.
+   */
+  async maybeInterstitial(placement) {
+    if (this.adBusy || !this.ads.supported) return false;
+    if (!this.ads.canShowInterstitial()) return false;
+
+    this.adBusy = true;
+    this.view.showAdOverlay();
+    try {
+      const result = await this.ads.requestInterstitial(placement);
+      this.analytics.track('ad_interstitial', {
+        placement,
+        completed: result.completed,
+        reason: result.reason,
+        provider: this.ads.providerId,
+      });
+      return result.completed;
+    } catch (error) {
+      console.warn('[FRANKENSTEIN] Interstitial failed.', error);
+      return false;
+    } finally {
+      this.adBusy = false;
+      this.onAdResume();
+      this.view.hideAdOverlay();
+    }
+  }
+
   handleConsent(choice) {
     if (choice !== 'granted' && choice !== 'denied') return;
+    // Global Privacy Control / Do Not Track is a binding opt-out; an explicit
+    // click cannot override the browser signal.
+    if (choice === 'granted' && analyticsOptedOut()) choice = 'denied';
 
     this.consent = choice;
     saveAnalyticsConsent(choice);
     this.analytics.setConsent(choice === 'granted');
     this.view.hideConsentBanner();
-    if (choice === 'granted') this.analytics.track('consent_granted');
+    if (choice === 'granted') {
+      this.analytics.track('consent_granted');
+      this.trackLanding();
+    }
     this.audio.play(choice === 'granted' ? 'confirm' : 'close');
   }
 
@@ -338,9 +625,10 @@ export class Game {
     this.updateObjective(dt);
     // Patrol enemies read the Creature's fresh tile and update after the
     // objective, so an alarm outranks a pickup card when both land in a frame.
-    for (const guard of this.guards) {
+    for (const guard of this.activeGuards()) {
       guard.update(dt, { goal: creature, concealed });
     }
+    if (this.mode !== 'campaign' && this.updateMode(dt)) return;
     if (this.bossAwake && this.boss) this.boss.update(dt, { goal: creature });
     // After the enemies, so the wake-up card cannot be overwritten by a shout
     // that happened in the same frame.
@@ -360,11 +648,13 @@ export class Game {
 
     // Reaching the target wins before a same-frame catch.
     if (this.stageWon()) {
-      this.beginFinisher();
+      if (this.mode === 'daily') this.endMode('won', 'dailyComplete');
+      else this.beginFinisher();
       return;
     }
     if (creature.touches(this.player)) {
-      this.endRun('lost', 'creatureCaught');
+      if (this.mode !== 'campaign') this.endMode('lost', 'creatureCaught');
+      else this.endRun('lost', 'creatureCaught');
       return;
     }
     // Walking into a sentinel or a failed experiment costs the alarm, never
@@ -381,7 +671,8 @@ export class Game {
       this.boss.startle(creature);
     }
     if (this.player.clone && creature.touches(this.player.clone)) {
-      this.endRun('lost', 'cloneCaught');
+      if (this.mode !== 'campaign') this.endMode('lost', 'cloneCaught');
+      else this.endRun('lost', 'cloneCaught');
     }
   }
 
@@ -544,7 +835,9 @@ export class Game {
 
     if (warning && !this.stormWarned) {
       this.stormWarned = true;
-      this.view.setObjective(objectiveStatus(this.currentStage, this.objective));
+      if (this.mode === 'campaign') {
+        this.view.setObjective(objectiveStatus(this.currentStage, this.objective));
+      }
       if (this.stormAlertCooldown <= 0) {
         this.stormAlertCooldown = 2.5;
         this.view.showAlert({
@@ -561,7 +854,9 @@ export class Game {
 
     if (active !== this.stormActive) {
       this.stormActive = active;
-      this.view.setObjective(objectiveStatus(this.currentStage, this.objective));
+      if (this.mode === 'campaign') {
+        this.view.setObjective(objectiveStatus(this.currentStage, this.objective));
+      }
       if (this.stormAlertCooldown <= 0) {
         this.stormAlertCooldown = 2.5;
         this.view.showAlert({
@@ -629,7 +924,7 @@ export class Game {
 
   /** The final map earns a locked storm once the last barrier opens. */
   checkArcticFinale() {
-    if (this.finalSprint || !this.objective) return;
+    if (this.mode !== 'campaign' || this.finalSprint || !this.objective) return;
     if (this.objective.kind !== 'arctic' || !this.objective.readyToOpen) return;
     if (!this.currentStage || !stagePosition(this.currentStage).isChapterFinal) return;
 
@@ -658,6 +953,7 @@ export class Game {
    * the rest, so no enemy needs a copy of his controller.
    */
   enemyAlerted(tile, enemy) {
+    if (this.modeRun?.encounters) this.modeRun.encounters.add(enemy);
     const kind = enemy?.kind ?? 'guard';
     const experiment = kind === 'experiment' || kind === 'abomination';
     this.audio.play(experiment ? 'experimentAlarm' : 'guardAlarm');
@@ -713,6 +1009,15 @@ export class Game {
     const objective = this.objective;
     const creature = this.creature;
     if (!creature) return false;
+    if (this.mode === 'endless') return false;
+    if (this.mode === 'daily') {
+      const challenge = this.modeRun?.challenge;
+      if (!challenge) return false;
+      if (challenge.type === 'survive') {
+        return this.runTimer.elapsed() >= challenge.surviveMs;
+      }
+      if (challenge.type === 'collect') return Boolean(objective?.complete);
+    }
     if (!objective) return Boolean(this.story?.creatureReachedElizabeth(creature));
     if (!objective.complete) return false;
     if (objective.kind === 'rescue') {
@@ -724,11 +1029,565 @@ export class Game {
   /** Play immediately; a name is only requested later, for a record. */
   play() {
     if (this.screen === 'stage') return;
+    this.analytics.track('play_click', { mode: 'campaign', source: 'menu' });
     this.startGame();
   }
 
-  startGame() {
+  showModes() {
+    if (this.screen === 'stage') return;
+    this.screen = 'modes';
+    this.view.showScreen('modes');
+    this.renderer.setScreen('menu');
+    this.refreshModes();
+    this.audio.play('open');
+  }
+
+  refreshModes() {
+    const modeState = loadModeState();
+    this.modeState = modeState;
+    const challenge = dailyChallengeFor(new Date());
+    const record = modeState.daily.records[challenge.key];
+    const resetMs = Math.max(0, dailyResetAt(new Date()) - Date.now());
+    const minutes = Math.floor(resetMs / 60000);
+    const hours = Math.floor(minutes / 60);
+    const nextResetLabel = hours
+      ? `${hours} h ${String(minutes % 60).padStart(2, '0')}`
+      : `${Math.max(1, minutes)} min`;
+    const typeLabel = {
+      escape: 'Évasion',
+      collect: 'Collecte',
+      survive: 'Survie',
+    }[challenge.type];
+
+    this.view.renderModes({
+      campaign: {
+        completedChapters: loadProgress().length,
+        totalChapters: CHAPTERS.length,
+      },
+      endless: {
+        bestScore: modeState.endless.bestScore,
+        bestTimeMs: modeState.endless.bestTimeMs,
+      },
+      daily: {
+        title: challenge.title,
+        arenaLabel: challenge.arenaLabel,
+        difficultyLabel: DIFFICULTIES[challenge.difficulty].label,
+        typeLabel,
+        goal: challenge.goal,
+        rewardXp: challenge.rewardXp,
+        completed: Boolean(record?.completed),
+        score: record?.score ?? 0,
+      },
+      nextResetLabel,
+    });
+  }
+
+  /** Enter an additional mode without touching campaign progress. */
+  startMode(mode, force = false) {
+    if (mode !== 'endless' && mode !== 'daily') return;
+    if (this.screen === 'stage' && !force) return;
+    const source =
+      this.screen === 'menu' ? 'menu' : this.screen === 'modes' ? 'modes' : 'result';
+    this.analytics.track('play_click', { mode, source });
     this.screen = 'stage';
+    this.mode = mode;
+    this.modeRun = null;
+    this.campaign = null;
+    this.analytics.track('game_mode_selected', { mode });
+    this.analytics.track('game_started', {
+      mode,
+      difficulty: this.settings.difficulty,
+    });
+    this.pendingNextStage = false;
+    this.totalTimeMs = 0;
+    this.view.showScreen('stage');
+    this.renderer.setScreen('stage');
+    if (mode === 'endless') this.startEndlessRun();
+    else this.startDailyRun();
+    window.requestAnimationFrame(() => this.syncStageInsets());
+    this.audio.play('confirm');
+  }
+
+  startEndlessRun() {
+    const modeState = loadModeState();
+    this.modeState = modeState;
+    const arena = endlessArenaForRun(modeState.endless.runs);
+    const map = mapById(arena.mapId);
+    const base = DIFFICULTIES[this.settings.difficulty] ?? DIFFICULTIES.normal;
+    const tier = endlessTierFor(0);
+    const difficulty = this.modeDifficulty(base, tier);
+    const stage = {
+      id: `endless-${arena.id}`,
+      title: `Tenir dans la nuit · ${arena.label}`,
+      chapterId: 'endless',
+      objective: { ...arena.objective, guards: 3 },
+    };
+
+    this.startModeStage({
+      mode: 'endless',
+      map,
+      stage,
+      difficulty,
+      objectiveConfig: stage.objective,
+      label: `Chasse sans fin · ${arena.label}`,
+      title: 'Tenir dans la nuit',
+      objective: 'Survivez. La pression monte par paliers : patrouilles, vision et mémoire, jamais seulement la vitesse.',
+      bestTimeMs: modeState.endless.bestTimeMs,
+    });
+
+    this.modeRun = {
+      kind: 'endless',
+      arena,
+      baseDifficulty: base,
+      tier,
+      activeGuardCount: Math.min(tier.guards, this.guards.length),
+      encounters: new Set(),
+      bestScore: modeState.endless.bestScore,
+      bestTimeMs: modeState.endless.bestTimeMs,
+      mapLabel: map.label,
+      elapsedMs: 0,
+    };
+    this.applyEndlessTier(tier, false);
+    this.view.setModeHud({ mode: 'endless', score: 0, bestScore: this.modeRun.bestScore });
+    this.analytics.track('mode_started', { mode: 'endless', arena: arena.id });
+  }
+
+  startDailyRun() {
+    const modeState = loadModeState();
+    this.modeState = modeState;
+    const challenge = dailyChallengeFor(new Date());
+    const map = mapById(challenge.mapId);
+    const base = DIFFICULTIES[challenge.difficulty] ?? DIFFICULTIES.normal;
+    const record = modeState.daily.records[challenge.key];
+    const stage = {
+      id: `daily-${challenge.key}`,
+      title: challenge.title,
+      chapterId: 'daily',
+      objective: challenge.objectives,
+    };
+
+    this.startModeStage({
+      mode: 'daily',
+      map,
+      stage,
+      difficulty: { ...base },
+      objectiveConfig: challenge.objectives,
+      label: `Défi du jour · ${challenge.arenaLabel}`,
+      title: challenge.title,
+      objective: `${challenge.goal} ${challenge.scoreRule}`,
+      bestTimeMs: record?.timeMs ?? null,
+    });
+
+    this.modeRun = {
+      kind: 'daily',
+      challenge,
+      baseDifficulty: base,
+      encounters: new Set(),
+      mapLabel: map.label,
+      elapsedMs: 0,
+    };
+    this.view.setModeHud({
+      mode: 'daily',
+      detail: `Temps ${formatRunTime(0)} · ${formatRunTime(challenge.limitMs)}`,
+    });
+    this.analytics.track('mode_started', {
+      mode: 'daily',
+      day: challenge.key,
+      type: challenge.type,
+      mapId: challenge.mapId,
+    });
+  }
+
+  modeDifficulty(base, tier) {
+    return {
+      ...base,
+      victorSpeed: base.victorSpeed * tier.speed,
+      victorSurgeSpeed: base.victorSurgeSpeed * tier.speed,
+      victorSight: base.victorSight * tier.sight,
+      victorHearing: base.victorHearing * tier.hearing,
+      victorMemory: base.victorMemory * tier.memory,
+      victorPatrolPause: base.victorPatrolPause * tier.pause,
+    };
+  }
+
+  /** One stage builder shared by both additional modes. */
+  startModeStage({
+    mode,
+    map,
+    stage,
+    difficulty,
+    objectiveConfig,
+    label,
+    title,
+    objective,
+    bestTimeMs = null,
+  }) {
+    this.mode = mode;
+    this.currentStage = { ...stage, objective: objectiveConfig };
+    this.currentChapter = null;
+    this.currentMap = map;
+    this.currentDifficulty = difficulty;
+    restoreMaze(this.maze, map.layout);
+    this.renderer.setTheme(map.theme ?? 'village');
+    this.renderer.refreshMaze();
+    this.audio.setAmbience(
+      map.theme === 'cemetery'
+        ? 'cemetery'
+        : map.theme === 'laboratory'
+          ? 'laboratory'
+          : map.theme === 'arctic'
+            ? 'arctic'
+            : null,
+    );
+    this.stageStatus = 'countdown';
+    this.finisher = null;
+    this.warningPlayed = false;
+    this.view.setFinishing(false);
+    this.renderer.finishEnd();
+
+    const starts = chooseHuntStartPositions(this.maze, {
+      previous: mode === 'endless' ? this.lastStarts : null,
+      rng: cemeteryRng(`${mode}:${map.id}:${this.currentStage.id}:starts`),
+    });
+    this.lastStarts = starts;
+    this.objective = new CemeteryObjective(
+      planCemeteryObjective({
+        maze: this.maze,
+        config: objectiveConfig,
+        spawn: starts.creature,
+        reserved: [starts.victor, starts.elizabeth],
+        rng: cemeteryRng(`${mode}:${map.id}:${this.currentStage.id}`),
+      }),
+    );
+
+    const EnemyClass = map.theme === 'laboratory' ? FailedExperiment : Guard;
+    this.guards = (this.objective.guardPlans ?? []).map((plan, index) => {
+      const guard = new EnemyClass({
+        maze: this.maze,
+        route: plan.route,
+        rng: cemeteryRng(`${mode}:${map.id}:${this.currentStage.id}:guard:${index}`),
+        onAlert: (tile, enemy) => this.enemyAlerted(tile, enemy),
+      });
+      guard.modeIndex = index;
+      guard.dormant = mode === 'endless' && index > 0;
+      return guard;
+    });
+    this.boss = null;
+    this.bossAwake = false;
+    this.story = null;
+    this.storySealed = false;
+    this.passageCooldown = 0;
+    this.currentLive = false;
+    this.stormActive = false;
+    this.stormWarned = false;
+    this.stormAlertCooldown = 0;
+    this.shelterAnnounced = false;
+    this.iceAnnounced = false;
+    this.lastCreatureTile = null;
+    this.finalSprint = false;
+
+    this.player = new VictorHunter({
+      maze: this.maze,
+      spawn: starts.victor,
+      speed: difficulty.victorSpeed,
+      surgeSpeed: difficulty.victorSurgeSpeed,
+      power: { duration: difficulty.victorPowerDuration },
+      perception: {
+        sight: difficulty.victorSight,
+        hearing: difficulty.victorHearing,
+        memory: difficulty.victorMemory,
+        patrolPause: difficulty.victorPatrolPause,
+      },
+      onBlink: (from, to) => this.renderer.blinkEffect(from, to),
+      rng: cemeteryRng(`${mode}:${map.id}:${this.currentStage.id}:victor`),
+    });
+    this.creature = new PlayerCreature({
+      maze: this.maze,
+      spawn: starts.creature,
+      spawnPoints: CORNER_SPAWNS,
+      profile: { ...PLAYER_CREATURE_PROFILE, speed: difficulty.creatureSpeed },
+      rules: CREATURE_RULES,
+      onWallBreak: (wall) => this.wallBroken(wall),
+    });
+
+    this.analytics.track('stage_started', {
+      mode,
+      difficulty: difficulty.id,
+      chapterId: mode,
+      stageId: stage.id,
+      mapId: map.id,
+      stageIndex: 1,
+      campaignStage: 0,
+      guardCount: this.guards.length,
+      boss: false,
+    });
+
+    this.view.hidePause();
+    this.view.hideStageResult();
+    this.view.setDifficulty(difficulty.id);
+    this.view.setModeStage({ mode, label, title, objective });
+    this.bestTimeMs = bestTimeMs;
+    this.view.setRunTime(0, this.bestTimeMs);
+    this.syncCreaturePower();
+    this.syncVictorPower();
+    this.syncTouchControls();
+    this.renderer.setPlayer(this.player);
+    this.renderer.setCreature(this.creature);
+    this.renderer.setStory(null);
+    this.renderer.setObjective(this.objective);
+    this.renderer.setGuards(this.activeGuards());
+    this.renderer.setStorySealed(false);
+    this.runTimer.reset();
+    this.movedThisRun = false;
+    this.dashedThisRun = false;
+    this.victorAlert = 'patrol';
+    this.alertCooldown = 0;
+    this.tutorial.stop();
+    this.view.hideAlert();
+    this.view.setThreat({ state: 'patrol' });
+    this.beginCountdown(3);
+  }
+
+  activeGuards() {
+    if (this.mode === 'endless') {
+      return this.guards.slice(0, Math.max(1, this.modeRun?.activeGuardCount ?? 1));
+    }
+    return this.guards;
+  }
+
+  applyEndlessTier(tier, announce = true) {
+    if (this.mode !== 'endless' || !this.modeRun || !this.player) return;
+    const base = this.modeRun.baseDifficulty;
+    this.modeRun.tier = tier;
+    this.modeRun.activeGuardCount = Math.min(
+      Math.max(1, tier.guards),
+      Math.max(1, this.guards.length),
+    );
+    this.guards.forEach((guard, index) => {
+      guard.dormant = index >= this.modeRun.activeGuardCount;
+      if (guard.dormant) guard.moving = false;
+    });
+    this.player.huntSpeed = base.victorSpeed * tier.speed;
+    this.player.surgeSpeed = base.victorSurgeSpeed * tier.speed;
+    this.player.sightRange = base.victorSight * tier.sight;
+    this.player.hearRange = base.victorHearing * tier.hearing;
+    this.player.memoryFor = base.victorMemory * tier.memory;
+    this.player.patrolPause = base.victorPatrolPause * tier.pause;
+    this.player.speed = this.player.speedForPower();
+    this.renderer.setGuards(this.activeGuards());
+
+    if (announce && this.stageStatus === 'playing') {
+      this.view.showAlert({
+        title: tier.label,
+        copy:
+          tier.guards > 1
+            ? `${tier.guards} patrouilles battent maintenant la nuit. La chasse se resserre.`
+            : 'Victor connaît mieux vos habitudes. La nuit s’allonge.',
+        tone: 'danger',
+        duration: 2600,
+      });
+      this.audio.play('guardAlarm');
+    }
+  }
+
+  /** Returns true when the mode has just ended and the frame must stop. */
+  updateMode(dt) {
+    if (!this.modeRun) return false;
+    const elapsed = this.runTimer.elapsed();
+    this.modeRun.elapsedMs = elapsed;
+
+    if (this.modeRun.kind === 'endless') {
+      const tier = endlessTierFor(elapsed);
+      if (tier.at !== this.modeRun.tier?.at) this.applyEndlessTier(tier, true);
+      for (const guard of this.activeGuards()) {
+        if (guard.alerted) this.modeRun.encounters.add(guard);
+      }
+      if (this.player?.seesCreature) this.modeRun.encounters.add(this.player);
+      this.modeHudTimer -= dt;
+      if (this.modeHudTimer <= 0) {
+        this.modeHudTimer = 0.2;
+        this.view.setModeHud({
+          mode: 'endless',
+          score: endlessScore(elapsed, this.modeRun.encounters.size),
+          bestScore: this.modeRun.bestScore,
+        });
+      }
+      return false;
+    }
+
+    const challenge = this.modeRun.challenge;
+    if (challenge.type === 'survive' && elapsed >= challenge.surviveMs) {
+      this.endMode('won', 'dailySurvived');
+      return true;
+    }
+    if (elapsed >= challenge.limitMs) {
+      this.endMode('lost', 'dailyTimeout');
+      return true;
+    }
+    this.modeHudTimer -= dt;
+    if (this.modeHudTimer <= 0) {
+      this.modeHudTimer = 0.2;
+      this.view.setModeHud({
+        mode: 'daily',
+        detail: `Temps ${formatRunTime(elapsed)} · ${formatRunTime(challenge.limitMs)}`,
+      });
+    }
+    return false;
+  }
+
+  endMode(outcome, cause = 'creatureCaught') {
+    if (this.stageStatus !== 'playing') return;
+    const won = outcome === 'won';
+    const elapsed = Math.max(10, Math.round(this.runTimer.stop() / 10) * 10);
+    this.stageStatus = won ? 'won' : 'lost';
+    this.ads.gameplayStop();
+    this.syncTouchControls();
+    this.freezeActors();
+    this.renderer.finishEnd();
+    this.view.setFinishing(false);
+    if (!won) this.renderer.catchEffect(this.creature.x, this.creature.y, { final: true });
+
+    const run = this.modeRun;
+    let story;
+    let modeResult;
+    let rewards;
+
+    if (run?.kind === 'endless') {
+      const score = endlessScore(elapsed, run.encounters.size);
+      const record = recordEndlessRun({
+        score,
+        timeMs: elapsed,
+        encounters: run.encounters.size,
+      });
+      this.modeState = record.mode;
+      const encounters = run.encounters.size;
+      story = {
+        label: 'Chasse sans fin',
+        title: score > 0 ? 'La nuit vous engloutit.' : 'Victor vous a eu trop vite.',
+        copy: 'Une chasse sans fin ne se gagne pas : elle se prolonge. Votre temps et les patrouilles qui vous ont trouvé restent dans la nuit.',
+        epilogue: `${encounters} rencontre${encounters > 1 ? 's' : ''} · ${formatRunTime(elapsed)} de survie · record ${record.bestScore} points.`,
+      };
+      modeResult = {
+        label: 'Chasse sans fin',
+        score,
+        bestScore: record.bestScore,
+        encounters,
+        xpGained: record.xpGained,
+        rewardText: record.isBest
+          ? `Nouveau record · ${encounters} rencontre${encounters > 1 ? 's' : ''} · +${record.xpGained} XP`
+          : `${encounters} rencontre${encounters > 1 ? 's' : ''} · le XP n’est versé que sur un nouveau record.`,
+        replayLabel: 'Nouvelle chasse',
+      };
+      rewards = {
+        xpGained: record.xpGained,
+        newAchievements: record.newAchievements,
+        totalXp: record.totalXp,
+      };
+    } else {
+      const challenge = run.challenge;
+      const score = won
+        ? dailyScore({
+            type: challenge.type,
+            timeMs: elapsed,
+            relics: this.objective?.collected ?? 0,
+            limitMs: challenge.limitMs,
+          })
+        : 0;
+      const record = won
+        ? recordDailyRun({
+            key: challenge.key,
+            score,
+            timeMs: elapsed,
+            rewardXp: challenge.rewardXp,
+          })
+        : null;
+      if (record) this.modeState = record.mode;
+      const best = record?.bestScore ?? this.modeState.daily.records[challenge.key]?.score ?? 0;
+      story = {
+        label: 'Défi du jour',
+        title: won ? challenge.title : 'Le jour vous a rattrapé.',
+        copy: won
+          ? `${challenge.goal} Le défi est enregistré sur cet appareil, avec la même carte pour toute la journée UTC.`
+          : cause === 'dailyTimeout'
+            ? 'La limite du jour est tombée avant l’objectif. Le défi reste le même jusqu’au prochain minuit UTC.'
+            : 'Victor vous a rejoint avant la fin du défi. La carte et l’objectif restent identiques jusqu’au prochain minuit UTC.',
+        epilogue: 'Défi local : aucun classement en ligne, aucune obligation de campagne.',
+      };
+      modeResult = {
+        label: 'Défi du jour',
+        score,
+        bestScore: best,
+        xpGained: record?.xpGained ?? 0,
+        rewardText: record?.firstCompletion
+          ? `Première réussite du jour · +${record.xpGained} XP`
+          : record?.xpGained
+            ? `Nouveau score local · +${record.xpGained} XP`
+            : won
+              ? 'Défi déjà validé aujourd’hui · aucun XP supplémentaire.'
+              : 'Aucun XP : le défi n’est pas encore validé.',
+        replayLabel: 'Retenter le défi',
+      };
+      rewards = {
+        xpGained: record?.xpGained ?? 0,
+        newAchievements: record?.newAchievements ?? [],
+        totalXp: record?.totalXp ?? 0,
+      };
+    }
+
+    const board = run?.kind === 'endless' ? 'endless' : 'daily';
+    const challengeKey = run?.challenge?.key ?? null;
+    this.lastResult = {
+      outcome: won ? 'won' : 'lost',
+      mode: this.mode,
+      cause,
+      timeMs: elapsed,
+      score: modeResult.score,
+      rewards,
+      story,
+    };
+
+    const modeEventProps = {
+      mode: this.mode,
+      outcome: won ? 'won' : 'lost',
+      win: won,
+      cause,
+      difficulty: this.currentDifficulty?.id ?? 'normal',
+      stageId: this.currentStage?.id ?? '',
+      challengeKey,
+      challengeType: run?.challenge?.type ?? '',
+      score: modeResult.score,
+      durationMs: elapsed,
+    };
+    this.analytics.track(won ? 'stage_completed' : 'stage_failed', modeEventProps);
+    if (won && board === 'daily') {
+      this.analytics.track('daily_challenge_completed', modeEventProps);
+    }
+    this.trackAchievements(rewards?.newAchievements, {
+      mode: this.mode,
+      difficulty: this.currentDifficulty?.id ?? 'normal',
+      challengeKey,
+    });
+
+    this.view.showStageResult({
+      outcome: won ? 'won' : 'lost',
+      story,
+      timeMs: elapsed,
+      mapLabel: run.mapLabel,
+      rewards,
+      modeResult,
+    });
+    this.audio.play(won ? 'win' : 'lose');
+  }
+
+  startGame() {
+    this.mode = 'campaign';
+    this.modeRun = null;
+    this.screen = 'stage';
+    this.analytics.track('game_mode_selected', { mode: 'campaign' });
+    this.analytics.track('game_started', {
+      mode: 'campaign',
+      difficulty: this.settings.difficulty,
+    });
     this.startCampaign();
     this.view.showScreen('stage');
     this.renderer.setScreen('stage');
@@ -756,6 +1615,8 @@ export class Game {
 
   /** Start a fresh campaign: chapter I, then chapter II, three hunts each. */
   startCampaign() {
+    this.mode = 'campaign';
+    this.modeRun = null;
     this.campaign = {
       stageIndex: 0,
       mapOffset: this.mapIndex,
@@ -778,6 +1639,8 @@ export class Game {
 
   /** Build one hunt: its map, its objective and the ramped difficulty. */
   startStage() {
+    this.mode = 'campaign';
+    this.modeRun = null;
     const stage = CAMPAIGN_STAGES[this.campaign.stageIndex];
     const chapter = chapterForStage(stage);
     const position = stagePosition(stage);
@@ -927,12 +1790,16 @@ export class Game {
       chapter.id,
     );
     this.analytics.track('stage_started', {
+      mode: 'campaign',
       difficulty: difficulty.id,
       chapterId: chapter.id,
+      chapterLabel: chapter.label,
+      stageId: stage.id,
       mapId: map?.id ?? '',
       characterId: stage.characterId ?? '',
       stageIndex: position.index + 1,
       campaignStage: this.campaign.stageIndex + 1,
+      campaignTotal: CAMPAIGN_STAGES.length,
       guardCount: this.guards.length,
       boss: Boolean(this.boss),
     });
@@ -951,12 +1818,14 @@ export class Game {
   }
 
   /** Show the five-second warning; the clock starts when it reaches zero. */
-  beginCountdown() {
-    this.countdownRemaining = COUNTDOWN_SECONDS;
-    this.countdownShown = COUNTDOWN_SECONDS;
+  beginCountdown(seconds = COUNTDOWN_SECONDS) {
+    this.countdownRemaining = seconds;
+    this.countdownShown = seconds;
 
     // The first hunt of a chapter opens on its title card instead of a digit.
-    this.chapterIntro = Boolean(this.currentStage && stagePosition(this.currentStage).index === 0);
+    this.chapterIntro =
+      this.mode === 'campaign' &&
+      Boolean(this.currentStage && stagePosition(this.currentStage).index === 0);
     if (this.chapterIntro) {
       this.view.hideCountdown();
       this.view.showChapterIntro({
@@ -966,12 +1835,13 @@ export class Game {
         total: stagePosition(this.currentStage).total,
       });
     } else {
-      this.view.showCountdown(COUNTDOWN_SECONDS);
+      this.view.showCountdown(seconds);
     }
   }
 
   beginPlay() {
     this.stageStatus = 'playing';
+    this.ads.gameplayStart();
     this.countdownRemaining = 0;
     this.view.hideCountdown();
     this.view.hideChapterIntro();
@@ -982,9 +1852,19 @@ export class Game {
     this.view.setRunTime(this.totalTimeMs, this.bestTimeMs);
     this.audio.play('move');
 
-    const firstStage = (this.campaign?.stageIndex ?? 0) === 0;
+    const firstStage =
+      this.mode === 'campaign' && (this.campaign?.stageIndex ?? 0) === 0;
     const needsTutorial = !this.tutorialSeen || this.replayTutorial;
-    if (firstStage && needsTutorial) this.tutorial.begin({ enabled: true });
+    if (firstStage && needsTutorial) {
+      this.tutorialStartedAt = Date.now();
+      this.analytics.track('tutorial_started', {
+        mode: 'campaign',
+        difficulty: this.currentDifficulty?.id ?? 'normal',
+        stageId: this.currentStage?.id ?? '',
+        stageIndex: 1,
+      });
+      this.tutorial.begin({ enabled: true });
+    }
   }
 
   /** The on-screen pad and swipe gestures share the keyboard's handlers. */
@@ -1114,15 +1994,40 @@ export class Game {
 
   restart() {
     if (this.screen !== 'stage') return;
+    if (this.mode !== 'campaign') {
+      this.startMode(this.mode, true);
+      this.audio.play('confirm');
+      return;
+    }
     this.startCampaign();
     this.audio.play('confirm');
   }
 
-  /** Result button: continue the campaign, or start it over. */
-  advance() {
+  /** Result button: continue the campaign, or replay the current mode. */
+  async advance() {
+    if (this.adBusy) return;
+
+    if (this.mode !== 'campaign') {
+      if (this.stageStatus === 'won' || this.stageStatus === 'lost') {
+        if (this.mode === 'endless') await this.maybeInterstitial('after-endless');
+        if (this.screen !== 'stage') return;
+        if (this.stageStatus !== 'won' && this.stageStatus !== 'lost') return;
+        this.startMode(this.mode, true);
+      }
+      return;
+    }
     if (this.stageStatus !== 'won') return;
 
     if (this.pendingNextStage && this.campaign) {
+      const nextStage = CAMPAIGN_STAGES[this.campaign.stageIndex + 1];
+      const nextChapter = nextStage ? chapterForStage(nextStage) : null;
+      const placement =
+        nextChapter && nextChapter.id !== this.currentChapter?.id
+          ? 'between-chapters'
+          : 'between-stages';
+      await this.maybeInterstitial(placement);
+      if (this.screen !== 'stage' || this.stageStatus !== 'won') return;
+
       this.pendingNextStage = false;
       this.campaign.stageIndex += 1;
       this.startStage();
@@ -1168,6 +2073,7 @@ export class Game {
     if (this.stageStatus !== 'playing') return;
 
     this.stageStatus = 'paused';
+    this.ads.gameplayStop();
     this.syncTouchControls();
     this.runTimer.pause();
     this.view.setRunTime(this.chapterElapsedMs(this.runTimer.elapsed()), this.bestTimeMs);
@@ -1180,6 +2086,7 @@ export class Game {
     if (this.stageStatus !== 'paused') return;
 
     this.stageStatus = 'playing';
+    this.ads.gameplayStart();
     this.syncTouchControls();
     window.requestAnimationFrame(() => this.syncStageInsets());
     this.runTimer.resume();
@@ -1205,6 +2112,7 @@ export class Game {
     }
 
     this.stageStatus = 'finishing';
+    this.ads.gameplayStop();
     this.finisher = { t: 0, struck: false };
     this.runTimer.pause();
     this.syncTouchControls();
@@ -1236,6 +2144,7 @@ export class Game {
     this.view.setFinishing(false);
     const won = outcome === 'won';
     this.stageStatus = won ? 'won' : 'lost';
+    this.ads.gameplayStop();
     this.syncTouchControls();
     const stageTimeMs = Math.max(10, Math.round(this.runTimer.stop() / 10) * 10);
     this.totalTimeMs += stageTimeMs;
@@ -1278,20 +2187,27 @@ export class Game {
     const nextStage = isCampaignFinal ? null : CAMPAIGN_STAGES[stageIndex + 1];
     const nextChapter = nextStage ? chapterForStage(nextStage) : null;
 
-    this.analytics.track('stage_ended', {
+    const stageEventProps = {
+      mode: 'campaign',
       outcome: won ? 'won' : 'lost',
+      win: won,
       cause: ending,
       difficulty: this.currentDifficulty?.id ?? 'normal',
       chapterId: chapter?.id ?? '',
+      chapterLabel: chapter?.label ?? '',
+      stageId: this.currentStage?.id ?? '',
       mapId: this.currentMap?.id ?? '',
       characterId: this.story?.protectedCharacter?.id ?? '',
       durationMs: stageTimeMs,
       stageIndex: stageNumber,
       campaignStage: stageIndex + 1,
+      campaignTotal: stageTotal,
       guardCount: this.guards.length,
       enemyCount: this.guards.length + (this.boss ? 1 : 0),
       hasBoss: Boolean(this.boss),
-    });
+    };
+    this.analytics.track('stage_ended', stageEventProps);
+    this.analytics.track(won ? 'stage_completed' : 'stage_failed', stageEventProps);
 
     this.freezeActors();
     if (!won) {
@@ -1344,10 +2260,27 @@ export class Game {
         }
       : null;
 
+    if (campaignFinal) {
+      this.analytics.track('campaign_completed', {
+        mode: 'campaign',
+        difficulty: this.currentDifficulty?.id ?? 'normal',
+        chapterId: chapter?.id ?? '',
+        durationMs: this.totalTimeMs,
+        campaignTotal: stageTotal,
+        win: true,
+      });
+    }
+    this.trackAchievements(rewards?.newAchievements, {
+      mode: 'campaign',
+      difficulty: this.currentDifficulty?.id ?? 'normal',
+      chapterId: chapter?.id ?? '',
+    });
+
     this.pendingNextStage = won && !isCampaignFinal;
 
     this.lastResult = {
       outcome: won ? 'won' : 'lost',
+      mode: 'campaign',
       difficulty: this.currentDifficulty.id,
       cause: ending,
       story: story?.ending ?? null,
@@ -1433,6 +2366,15 @@ export class Game {
     this.tutorialSeen = state;
     this.replayTutorial = false;
     this.view.setTutorialTip(null);
+    this.analytics.track('tutorial_completed', {
+      mode: 'campaign',
+      difficulty: this.currentDifficulty?.id ?? 'normal',
+      stageId: this.currentStage?.id ?? '',
+      tutorialState: state,
+      tutorialStep: this.tutorial.index,
+      durationMs: this.tutorialStartedAt ? Date.now() - this.tutorialStartedAt : 0,
+    });
+    this.tutorialStartedAt = 0;
   }
 
   /** Menu action: forget completion and show the tips again next run. */
@@ -1472,6 +2414,24 @@ export class Game {
 
     // The closing beat is not interruptible: it ends in the result screen.
     if (this.stageStatus === 'finishing') return;
+    if (this.adBusy) return;
+
+    // An Endless session gets one optional interstitial when the player leaves
+    // its result screen, never during the hunt itself.
+    if (
+      this.screen === 'stage' &&
+      this.mode === 'endless' &&
+      (this.stageStatus === 'won' || this.stageStatus === 'lost')
+    ) {
+      this.maybeInterstitial('after-endless').finally(() => this.returnToMenu());
+      return;
+    }
+
+    this.returnToMenu();
+  }
+
+  returnToMenu() {
+    if (this.screen === 'menu') return;
 
     const abandoned =
       this.stageStatus === 'countdown' ||
@@ -1479,7 +2439,10 @@ export class Game {
       this.stageStatus === 'paused';
     if (abandoned) {
       this.analytics.track('run_abandoned', {
+        mode: this.mode,
         difficulty: this.currentDifficulty?.id ?? 'normal',
+        chapterId: this.currentChapter?.id ?? '',
+        stageId: this.currentStage?.id ?? '',
         mapId: this.currentMap?.id ?? '',
         stageIndex: (this.campaign?.stageIndex ?? 0) + 1,
       });
@@ -1487,6 +2450,11 @@ export class Game {
 
     this.screen = 'menu';
     this.stageStatus = 'idle';
+    this.adPausedStage = false;
+    this.ads.gameplayStop();
+    this.mode = 'campaign';
+    this.modeRun = null;
+    this.modeState = loadModeState();
     this.tutorial.stop();
     this.view.setTutorialTip(null);
     this.view.hideAlert();
@@ -1529,6 +2497,7 @@ export class Game {
     this.view.hideCountdown();
     this.view.hidePause();
     this.view.hideStageResult();
+    this.view.hideAdOverlay();
     this.view.showScreen('menu');
     this.renderer.setScreen('menu');
     if (this.consent === null) this.view.showConsentBanner();
@@ -1554,6 +2523,18 @@ export class Game {
   openLeaderboard() {
     this.audio.play('open');
     this.view.showLeaderboard(loadLeaderboard());
+  }
+
+  trackAchievements(achievements, props = {}) {
+    if (!Array.isArray(achievements) || !achievements.length) return;
+    for (const achievement of achievements) {
+      if (!achievement?.id) continue;
+      this.analytics.track('achievement_unlocked', {
+        ...props,
+        achievementId: achievement.id,
+        achievementCount: achievements.length,
+      });
+    }
   }
 
   handleKey(event) {

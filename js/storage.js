@@ -5,12 +5,14 @@
  */
 
 import {
+  COSMETICS_COOKIE,
   DEFAULT_SETTINGS,
   DIFFICULTY_ORDER,
   LEADERBOARD_COOKIE_PREFIX,
   LEADERBOARD_LIMIT,
   LEGACY_LEADERBOARD_KEY,
   LEGACY_SETTINGS_KEY,
+  MODE_COOKIE,
   PLAYER_NAME_COOKIE,
   PROGRESS_COOKIE,
   REWARDS_COOKIE,
@@ -19,7 +21,9 @@ import {
   isDifficulty,
   sanitizePlayerName,
 } from './config.js';
-import { applyChapterWin, normalizeRewards } from './rewards.js';
+import { applyChapterWin, applyModeRewards, normalizeRewards } from './rewards.js';
+import { normalizeCosmetics } from './cosmetics.js';
+import { endlessXpFor, normalizeModeState } from './modes.js';
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
@@ -329,6 +333,128 @@ export function awardChapterWin(event = {}) {
   const result = applyChapterWin(loadRewards(), event);
   saveRewards(result.rewards);
   return result;
+}
+
+/* --------------------------------------------------------------- modes */
+
+export function loadModeState() {
+  const raw = readCookie(MODE_COOKIE);
+  if (!raw) return normalizeModeState(null);
+  try {
+    return normalizeModeState(JSON.parse(raw));
+  } catch {
+    return normalizeModeState(null);
+  }
+}
+
+export function saveModeState(state) {
+  return writeCookie(MODE_COOKIE, JSON.stringify(normalizeModeState(state)));
+}
+
+/**
+ * Endless XP is paid only for a new personal best, and never for a run under
+ * five seconds. This removes the obvious restart-farming loop.
+ */
+export function recordEndlessRun({ score = 0, timeMs = 0, encounters = 0 } = {}) {
+  const mode = loadModeState();
+  const safeScore = Number.isFinite(score) ? Math.max(0, Math.floor(score)) : 0;
+  const safeTime = Number.isFinite(timeMs) ? Math.max(0, Math.round(timeMs)) : 0;
+  const counted = safeTime >= 5000;
+  const isBest = counted && safeScore > mode.endless.bestScore;
+
+  mode.endless.runs += 1;
+  mode.endless.lastScore = safeScore;
+  if (isBest) {
+    mode.endless.bestScore = safeScore;
+    mode.endless.bestTimeMs = safeTime;
+  }
+  saveModeState(mode);
+
+  const achievementIds = [];
+  if (safeTime >= 60000) achievementIds.push('endless-60');
+  if (safeTime >= 180000) achievementIds.push('endless-180');
+  const xp = endlessXpFor(safeScore, isBest, safeTime);
+  const award = applyModeRewards(loadRewards(), { xp, achievementIds });
+  saveRewards(award.rewards);
+
+  return {
+    mode,
+    isBest,
+    counted,
+    encounters: Math.max(0, Math.floor(Number(encounters) || 0)),
+    xpGained: award.xpGained,
+    newAchievements: award.newAchievements,
+    totalXp: award.totalXp,
+    bestScore: mode.endless.bestScore,
+    bestTimeMs: mode.endless.bestTimeMs,
+  };
+}
+
+/**
+ * A daily record is local by design. Only the first completion of a UTC day
+ * pays XP; later attempts still update the local best score and time.
+ */
+export function recordDailyRun({
+  key,
+  score = 0,
+  timeMs = 0,
+  rewardXp = 0,
+} = {}) {
+  if (typeof key !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(key)) {
+    return { mode: loadModeState(), isBest: false, firstCompletion: false, xpGained: 0, newAchievements: [], totalXp: loadRewards().xp };
+  }
+
+  const mode = loadModeState();
+  const previous = mode.daily.records[key];
+  const firstCompletion = !previous?.completed;
+  const safeScore = Number.isFinite(score) ? Math.max(0, Math.floor(score)) : 0;
+  const safeTime = Number.isFinite(timeMs) ? Math.max(0, Math.round(timeMs)) : 0;
+  const isBest = !previous || safeScore > previous.score;
+
+  if (isBest || firstCompletion) {
+    mode.daily.records[key] = {
+      completed: true,
+      score: isBest ? safeScore : previous.score,
+      timeMs: isBest ? safeTime : previous.timeMs,
+      at: new Date().toISOString(),
+    };
+  }
+  mode.daily.completions = Object.keys(mode.daily.records).length;
+  saveModeState(mode);
+
+  const achievementIds = [];
+  if (firstCompletion) achievementIds.push('daily-first');
+  if (mode.daily.completions >= 5) achievementIds.push('daily-five');
+  const xp = firstCompletion ? Math.max(0, Math.min(300, Math.floor(Number(rewardXp) || 0))) : 0;
+  const award = applyModeRewards(loadRewards(), { xp, achievementIds });
+  saveRewards(award.rewards);
+
+  return {
+    mode,
+    isBest,
+    firstCompletion,
+    xpGained: award.xpGained,
+    newAchievements: award.newAchievements,
+    totalXp: award.totalXp,
+    bestScore: mode.daily.records[key]?.score ?? 0,
+    completions: mode.daily.completions,
+  };
+}
+
+/* ------------------------------------------------------------ cosmetics */
+
+export function loadCosmetics() {
+  const raw = readCookie(COSMETICS_COOKIE);
+  if (!raw) return normalizeCosmetics(null);
+  try {
+    return normalizeCosmetics(JSON.parse(raw));
+  } catch {
+    return normalizeCosmetics(null);
+  }
+}
+
+export function saveCosmetics(state) {
+  return writeCookie(COSMETICS_COOKIE, JSON.stringify(normalizeCosmetics(state)));
 }
 
 /** Mark a chapter finished; firstTime tells the result card it is new. */

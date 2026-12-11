@@ -2,13 +2,72 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#05070a" />
-    <title>Frankenstein</title>
+    <meta name="color-scheme" content="dark" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Frankenstein" />
+    <meta name="application-name" content="Frankenstein" />
+    <meta name="robots" content="index,follow" />
+    <title>Frankenstein — La Créature traquée | Jeu d’arcade gothique HTML5</title>
     <meta
       name="description"
-      content="FRANKENSTEIN est un jeu d’arcade en 2D réalisé avec HTML Canvas, CSS et JavaScript. Une Créature qui fuit Victor et cherche à se venger de lui."
+      content="Incarnez la Créature de Frankenstein. Fuyez Victor, traversez le village, le cimetière, le laboratoire et l’Arctique. Campagne, survie sans fin et défi du jour, gratuit dans le navigateur."
     />
+    <link rel="canonical" href="./" />
+
+    <!-- Replace relative social URLs with the absolute deployed URL before launch. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:site_name" content="Frankenstein — La Créature traquée" />
+    <meta property="og:title" content="Frankenstein — La Créature traquée" />
+    <meta
+      property="og:description"
+      content="Fuyez Victor à travers quatre mondes gothiques. Campagne, survie sans fin et défi du jour, gratuit dans le navigateur."
+    />
+    <meta property="og:image" content="screenshots/og-cover.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="La Créature de Frankenstein dans un labyrinthe gothique, avec le titre du jeu."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Frankenstein — La Créature traquée" />
+    <meta
+      name="twitter:description"
+      content="Fuyez Victor à travers quatre mondes gothiques. Campagne, survie sans fin et défi du jour, gratuit dans le navigateur."
+    />
+    <meta name="twitter:image" content="screenshots/og-cover.jpg" />
+    <meta
+      name="twitter:image:alt"
+      content="La Créature de Frankenstein dans un labyrinthe gothique, avec le titre du jeu."
+    />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        "name": "Frankenstein — La Créature traquée",
+        "description": "Jeu d’arcade gothique dans lequel vous incarnez la Créature de Frankenstein. Fuyez Victor, traversez quatre environnements et atteignez les personnes qu’il aime.",
+        "genre": ["Arcade", "Horror", "Stealth"],
+        "gamePlatform": ["Web browser"],
+        "applicationCategory": "Game",
+        "operatingSystem": "Any",
+        "playMode": ["SinglePlayer"],
+        "inLanguage": "fr",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        },
+        "image": "screenshots/og-cover.jpg"
+      }
+    </script>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305070a'/%3E%3Cpath d='M17 4 9 18h6l-2 10 10-15h-6z' fill='%23d6b36a'/%3E%3C/svg%3E"
@@ -39,8 +98,10 @@
                 <span class="game-title__sub">La Créature traquée</span>
               </h1>
               <p class="premise">
-                Vous êtes la Créature. Rejoignez les personnes que Victor aime
-                avant qu’il ne vous rattrape dans les ruelles du village.
+                Vous êtes la Créature. Fuyez Victor, traversez le village, le
+                cimetière, le laboratoire et l’Arctique, et atteignez ceux qu’il
+                aime avant qu’il ne vous rattrape. Arcade gothique, campagne,
+                survie sans fin et défi du jour.
               </p>
             </header>
 
@@ -48,15 +109,18 @@
               <nav class="menu" aria-label="Menu principal">
                 <button class="btn btn--play" id="btn-play" type="button">
                   <span class="btn__stack">
-                    <span class="btn__label">Jouer</span>
-                    <span class="btn__meta">Campagne · 4 chapitres</span>
+                    <span class="btn__label">Jouer maintenant</span>
+                    <span class="btn__meta">Gratuit · 4 chapitres · sans installation</span>
                   </span>
                   <span class="btn__arrow" aria-hidden="true">→</span>
                 </button>
 
-                <div class="menu__row">
+                <div class="menu__row menu__row--three">
                   <button class="btn btn--ghost" id="btn-story" type="button">
                     Mode histoire
+                  </button>
+                  <button class="btn btn--ghost" id="btn-modes" type="button">
+                    Modes
                   </button>
                   <button class="btn btn--ghost" id="btn-howto" type="button">
                     Comment jouer
@@ -115,22 +179,111 @@
                   </button>
                 </div>
 
-                <div class="menu__row menu__row--tools">
+                <div class="menu__row menu__row--tools menu__row--three">
                   <button class="btn btn--ghost btn--small" id="btn-leaderboard" type="button">
                     Records
                   </button>
                   <button class="btn btn--ghost btn--small" id="btn-privacy" type="button">
                     Confidentialité
                   </button>
+                  <button class="btn btn--ghost btn--small" id="btn-cosmetics" type="button">
+                    Apparence
+                  </button>
                 </div>
               </nav>
             </div>
 
+            <aside class="sponsor" id="sponsor-slot" aria-label="Soutien" hidden>
+              <p class="sponsor__label" id="sponsor-label">Soutien</p>
+              <p class="sponsor__text" id="sponsor-text"></p>
+              <a
+                class="btn btn--ghost btn--small"
+                id="sponsor-link"
+                target="_blank"
+                rel="noopener noreferrer sponsored"
+              ></a>
+            </aside>
+
             <footer class="menu-foot">
-              <span>Canvas · aucune installation</span>
+              <span>HTML5 · aucune installation</span>
               <span class="menu-foot__dot" aria-hidden="true"></span>
               <span>Clavier &amp; tactile</span>
+              <span class="menu-foot__dot" aria-hidden="true"></span>
+              <span>Chrome · Firefox · Safari · Edge</span>
             </footer>
+          </div>
+        </section>
+
+        <section
+          class="screen screen--modes"
+          id="screen-modes"
+          data-screen="modes"
+          aria-labelledby="modes-title"
+          hidden
+        >
+          <div class="modes-shell">
+            <header class="modes-head">
+              <p class="label">Modes de jeu</p>
+              <h2 class="modes-title" id="modes-title">Choisir une nuit</h2>
+              <p class="modes-intro">
+                La campagne, une chasse sans fin, ou le défi déterministe du jour.
+                Tous les records restent sur cet appareil.
+              </p>
+            </header>
+
+            <div class="modes-grid">
+              <article class="mode-card mode-card--campaign">
+                <p class="label">Campagne</p>
+                <h3 class="mode-card__title">La traque en quatre chapitres</h3>
+                <p class="mode-card__copy">
+                  Le village, le cimetière, le laboratoire, puis la mer de glace.
+                  Trois étapes par chapitre, avec objectifs, patrouilles et records.
+                </p>
+                <p class="mode-card__meta" id="mode-campaign-progress">
+                  4 chapitres · progression locale
+                </p>
+                <button class="btn btn--primary mode-card__action" id="btn-mode-campaign" type="button">
+                  Jouer la campagne
+                </button>
+              </article>
+
+              <article class="mode-card mode-card--endless">
+                <p class="label">Chasse sans fin</p>
+                <h3 class="mode-card__title">Tenir dans la nuit</h3>
+                <p class="mode-card__copy">
+                  Victor et ses patrouilles se resserrent toutes les quarante secondes.
+                  Survivez le plus longtemps possible : le temps et les rencontres font le score.
+                </p>
+                <p class="mode-card__meta" id="mode-endless-best">Aucun record</p>
+                <p class="mode-card__sub" id="mode-endless-time">Survivez, puis recommencez</p>
+                <button class="btn btn--primary mode-card__action" id="btn-mode-endless" type="button">
+                  Lancer la chasse
+                </button>
+              </article>
+
+              <article class="mode-card mode-card--daily">
+                <p class="label">Défi du jour</p>
+                <h3 class="mode-card__title" id="mode-daily-title">Le défi arrive</h3>
+                <p class="mode-card__meta" id="mode-daily-meta">Carte · difficulté · objectif</p>
+                <p class="mode-card__copy" id="mode-daily-score">
+                  Une carte, une difficulté et un objectif identiques pour toute la journée UTC.
+                </p>
+                <p class="mode-card__status" id="mode-daily-status" data-state="ready">
+                  Disponible aujourd’hui
+                </p>
+                <p class="mode-card__sub" id="mode-daily-reward">Première réussite · XP</p>
+                <button class="btn btn--primary mode-card__action" id="btn-mode-daily" type="button">
+                  Relever le défi
+                </button>
+              </article>
+            </div>
+
+            <p class="modes-note" id="mode-local-note">
+              Records locaux à cet appareil. Aucun classement en ligne.
+            </p>
+            <button class="btn btn--ghost modes-back" id="btn-modes-back" type="button">
+              Retour au menu
+            </button>
           </div>
         </section>
 
@@ -338,16 +491,34 @@
                   <p class="result-stat__value" id="result-campaign-xp">0</p>
                 </div>
               </div>
+              <div class="result-stats result-stats--campaign" id="result-mode-stats" hidden>
+                <div class="result-stat">
+                  <span class="result-stat__label">Score</span>
+                  <p class="result-stat__value" id="result-mode-score">0</p>
+                </div>
+                <div class="result-stat">
+                  <span class="result-stat__label">Record</span>
+                  <p class="result-stat__value" id="result-mode-best">0</p>
+                </div>
+                <div class="result-stat">
+                  <span class="result-stat__label">XP gagnés</span>
+                  <p class="result-stat__value" id="result-mode-xp">—</p>
+                </div>
+              </div>
               <p class="stage-result__record" id="result-record" hidden></p>
               <p class="stage-result__reward" id="result-reward" hidden></p>
               <ul class="result-achievements" id="result-achievements" hidden></ul>
               <p class="stage-result__epilogue" id="result-epilogue" hidden></p>
-              <div class="stage-result__actions">
+              <div class="stage-result__actions stage-result__actions--three">
                 <button class="btn btn--primary" id="btn-play-again" type="button">
                   Recommencer
                 </button>
+                <button class="btn btn--ghost" id="btn-share-result" type="button">
+                  Partager
+                </button>
                 <button class="btn btn--ghost" id="btn-result-menu" type="button">Menu</button>
               </div>
+              <p class="stage-result__share-status" id="result-share-status" role="status"></p>
             </section>
           </div>
 
@@ -924,6 +1095,59 @@
       </form>
     </dialog>
 
+    <dialog
+      class="modal modal--cosmetics"
+      id="cosmetics-dialog"
+      aria-labelledby="cosmetics-title"
+      aria-describedby="cosmetics-intro"
+    >
+      <div class="modal__inner">
+        <header class="modal__head">
+          <p class="label">Apparence</p>
+          <h2 class="modal__title" id="cosmetics-title">La Créature, à votre façon</h2>
+          <button
+            class="modal__close"
+            id="btn-close-cosmetics"
+            type="button"
+            aria-label="Fermer les apparences"
+          >
+            &times;
+          </button>
+        </header>
+
+        <div class="modal__body">
+          <p id="cosmetics-intro">
+            Des apparences gagnées en jouant. Aucun avantage de vitesse, de dégâts ou de vision.
+          </p>
+          <p class="cosmetics__xp" id="cosmetics-xp">0 XP</p>
+          <div class="cosmetics" id="cosmetics-list"></div>
+          <p class="cosmetics__status" id="cosmetics-status" role="status"></p>
+        </div>
+
+        <footer class="modal__foot">
+          <button class="btn btn--primary" id="btn-close-cosmetics-2" type="button">
+            Fermer
+          </button>
+        </footer>
+      </div>
+    </dialog>
+
+    <div
+      class="ad-overlay"
+      id="ad-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ad-overlay-label"
+      tabindex="-1"
+      hidden
+    >
+      <div class="ad-overlay__inner">
+        <span class="ad-overlay__spinner" aria-hidden="true"></span>
+        <p class="ad-overlay__label" id="ad-overlay-label">Publicité</p>
+        <p class="ad-overlay__copy">La partie est en pause. Elle reprend dès la fin de la publicité.</p>
+      </div>
+    </div>
+
     <section
       class="consent"
       id="consent-banner"
@@ -936,9 +1160,9 @@
         <h2 class="consent__title" id="consent-title">Aider à améliorer Frankenstein</h2>
         <p class="consent__copy" id="consent-copy">
           Les parties jouées seraient mesurées de façon anonyme : difficulté, durée,
-          victoire ou défaite. Aucun identifiant, aucune donnée personnelle, aucun
-          partage publicitaire, et rien n’est envoyé sans votre accord. Refuser ne
-          change rien au jeu.
+          victoire ou défaite. Un identifiant aléatoire local permet de compter les
+          retours ; aucun nom, aucune donnée personnelle, aucun partage publicitaire.
+          Rien n’est envoyé sans votre accord, et refuser ne change rien au jeu.
         </p>
         <div class="consent__actions">
           <button class="btn btn--ghost btn--small" id="btn-consent-refuse" type="button">

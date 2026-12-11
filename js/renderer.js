@@ -112,6 +112,11 @@ export class StageRenderer {
     this.playerFacing = 'down';
     this.creatureFacing = 'down';
     this.elizabethFacing = 'down';
+    // Cosmetic-only values; never read by movement, damage or AI code.
+    this.cosmetics = {
+      creatureFilter: '',
+      dashColor: 'rgba(214, 179, 106, 0.8)',
+    };
     this.backdrop = null;
     this.floorLayer = null;
     this.wallLayer = null;
@@ -163,8 +168,10 @@ export class StageRenderer {
 
     if (!finisher.sparked && t >= FINISH_TIMING.impact) {
       finisher.sparked = true;
-      this.catchEffect(finisher.x, finisher.y, { final: true });
-      this.flash = Math.max(this.flash, 0.6);
+      // A short, stylised blade cut: the board keeps its pixel language, but
+      // the finishing beat reads as a clean slice rather than a generic burst.
+      this.catchEffect(finisher.x, finisher.y, { final: true, slice: true });
+      this.flash = Math.max(this.flash, 0.7);
     }
   }
 
@@ -243,7 +250,7 @@ export class StageRenderer {
   }
 
   /** Visual burst at a collision point, in tile units. */
-  catchEffect(x, y, { final = false } = {}) {
+  catchEffect(x, y, { final = false, slice = false } = {}) {
     const count = final ? 26 : 12;
     const sparks = Array.from({ length: count }, (_, index) => {
       const angle = (index / count) * TAU + Math.random() * 0.5;
@@ -261,8 +268,9 @@ export class StageRenderer {
       x,
       y,
       life: 0,
-      ttl: final ? 0.75 : 0.45,
+      ttl: slice ? 1.15 : final ? 0.75 : 0.45,
       final,
+      slice,
       kind: 'catch',
       sparks,
     });
@@ -339,9 +347,25 @@ export class StageRenderer {
     this.flash = Math.max(this.flash, 0.34);
   }
 
-  /** Amber ring under the Creature as its Ruée starts. */
+  /** Ring under the Creature as its Ruée starts. */
   dashEffect(x, y) {
-    this.effects.push({ x, y, life: 0, ttl: 0.36, kind: 'dash', sparks: [] });
+    this.effects.push({
+      x,
+      y,
+      life: 0,
+      ttl: 0.36,
+      kind: 'dash',
+      sparks: [],
+      color: this.cosmetics.dashColor,
+    });
+  }
+
+  /** Apply the equipped cosmetic slots. Purely visual. */
+  setCosmetics({ creatureFilter = '', dashColor = 'rgba(214, 179, 106, 0.8)' } = {}) {
+    this.cosmetics = {
+      creatureFilter: typeof creatureFilter === 'string' ? creatureFilter : '',
+      dashColor: typeof dashColor === 'string' ? dashColor : 'rgba(214, 179, 106, 0.8)',
+    };
   }
 
   /** Gold burst where a relic was taken. */
@@ -1693,6 +1717,10 @@ export class StageRenderer {
       }
     }
 
+    if (sinceImpact >= 0) {
+      this.drawSliceFinish(ctx, point, this.camera.cell * zoom, sinceImpact);
+    }
+
     // Cut to black before the result card appears.
     const fade = Math.max(
       0,
@@ -1702,6 +1730,83 @@ export class StageRenderer {
       ctx.fillStyle = `rgba(3, 4, 6, ${fade})`;
       ctx.fillRect(0, 0, this.width, this.height);
     }
+  }
+
+  /**
+   * The finishing cut: a bright blade line, a detached cap lifted from the
+   * head, a pale bone cross-section and a short red pixel spray. It is drawn
+   * in screen space so the gore stays legible at every board size.
+   */
+  drawSliceFinish(ctx, point, cell, sinceImpact) {
+    const p = Math.min(1, sinceImpact / 0.48);
+    const fade = Math.max(0, Math.min(1, (sinceImpact - 0.55) / 0.38));
+    const alpha = (1 - fade) * Math.min(1, sinceImpact / 0.04);
+    if (alpha <= 0) return;
+
+    const cutY = point.y - cell * 0.36;
+    const rise = cell * 0.58 * (1 - Math.pow(1 - p, 2));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // The blade flash, then the thin red seam left on the neck.
+    ctx.strokeStyle = `rgba(255, 250, 232, ${0.9 - p * 0.55})`;
+    ctx.lineWidth = Math.max(1.5, cell * 0.055);
+    ctx.beginPath();
+    ctx.moveTo(point.x - cell * 0.92, cutY + cell * 0.04);
+    ctx.lineTo(point.x + cell * 0.94, cutY - cell * 0.1);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(126, 20, 30, 0.9)';
+    ctx.fillRect(point.x - cell * 0.42, cutY, cell * 0.84, Math.max(2, cell * 0.07));
+
+    // The open stump left on the body: dark blood, then a clearly white bone
+    // ring. This is what makes the silhouette read as a slice, not a pop.
+    ctx.fillStyle = 'rgba(92, 14, 22, 0.96)';
+    ctx.beginPath();
+    ctx.ellipse(point.x, cutY + cell * 0.055, cell * 0.27, cell * 0.075, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#f2e8d4';
+    ctx.lineWidth = Math.max(1.5, cell * 0.07);
+    ctx.beginPath();
+    ctx.ellipse(point.x, cutY + cell * 0.055, cell * 0.17, cell * 0.045, 0, 0, TAU);
+    ctx.stroke();
+
+    // A handful of pixel droplets, deterministic so the beat reads cleanly.
+    ctx.fillStyle = 'rgba(177, 34, 44, 0.9)';
+    for (let drop = 0; drop < 7; drop += 1) {
+      const dx = (drop - 3) * cell * 0.11;
+      const fall = ((sinceImpact * 1.8 + drop * 0.37) % 1) * cell * 0.55;
+      const size = Math.max(1, cell * (0.045 + (drop % 3) * 0.012));
+      ctx.fillRect(point.x + dx, cutY + cell * 0.06 + fall, size, size * 1.8);
+    }
+
+    // The detached cap: skin, hair and a clean bone cross-section.
+    ctx.save();
+    ctx.translate(point.x, cutY - rise);
+    ctx.rotate(-0.24 * p);
+    ctx.fillStyle = '#c9aa82';
+    ctx.beginPath();
+    ctx.ellipse(0, -cell * 0.16, cell * 0.4, cell * 0.31, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#3c3026';
+    ctx.beginPath();
+    ctx.ellipse(0, -cell * 0.32, cell * 0.4, cell * 0.17, 0, Math.PI, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#761923';
+    ctx.beginPath();
+    ctx.ellipse(0, -cell * 0.02, cell * 0.36, cell * 0.1, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#f1e7d3';
+    ctx.lineWidth = Math.max(1.5, cell * 0.085);
+    ctx.beginPath();
+    ctx.ellipse(0, -cell * 0.02, cell * 0.22, cell * 0.085, 0, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = '#b89472';
+    ctx.beginPath();
+    ctx.ellipse(0, -cell * 0.02, cell * 0.1, cell * 0.045, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
   }
 
   drawWorld() {
@@ -1949,6 +2054,7 @@ export class StageRenderer {
       }[direction] ?? { x: 0, y: 1 };
 
       ctx.save();
+      if (this.cosmetics.creatureFilter) ctx.filter = this.cosmetics.creatureFilter;
       for (const [back, alpha] of [
         [cell * 0.28, 0.22],
         [cell * 0.54, 0.11],
@@ -1963,7 +2069,7 @@ export class StageRenderer {
         });
       }
       ctx.globalAlpha = 0.7;
-      ctx.strokeStyle = 'rgba(229, 153, 99, 0.6)';
+      ctx.strokeStyle = this.cosmetics.dashColor;
       ctx.lineWidth = Math.max(1, cell * 0.04);
       ctx.beginPath();
       ctx.arc(point.x, point.y, cell * 0.6, 0, TAU);
@@ -1972,6 +2078,7 @@ export class StageRenderer {
     }
 
     ctx.save();
+    if (this.cosmetics.creatureFilter) ctx.filter = this.cosmetics.creatureFilter;
     if (creature.invulnerableFor > 0) {
       ctx.globalAlpha = Math.floor(creature.invulnerableFor * 6) % 2 === 0 ? 0.28 : 1;
     }
@@ -2263,7 +2370,7 @@ export class StageRenderer {
               : wake
                 ? `rgba(255, 96, 84, ${alpha})`
                 : dash
-          ? `rgba(214, 179, 106, ${alpha * 0.8})`
+          ? (effect.color ?? `rgba(214, 179, 106, ${alpha * 0.8})`)
           : relic
             ? `rgba(250, 214, 138, ${alpha * 0.95})`
             : gate
@@ -2642,7 +2749,7 @@ export class StageRenderer {
     ctx.restore();
   }
 
-  /** Snowstorm overlay: a white curtain, driven streaks and a cold vignette. */
+  /** Snowstorm overlay: a white curtain, drifting snow and a cold vignette. */
   drawArcticWeather() {
     const objective = this.objective;
     if (!objective?.storm) return;
@@ -2651,23 +2758,43 @@ export class StageRenderer {
     if (!active && !warning) return;
 
     const { ctx } = this;
+    const animate = this.animate;
+    const time = animate ? this.time : 0;
+    const cell = this.camera.cell || 1;
     ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+
     if (active) {
-      ctx.fillStyle = 'rgba(205, 225, 230, 0.18)';
+      // A cold curtain first; the flakes then drift across it in two depths.
+      ctx.fillStyle = 'rgba(205, 225, 230, 0.28)';
       ctx.fillRect(0, 0, this.width, this.height);
 
-      const drift = this.animate ? this.time * 210 : 0;
-      ctx.strokeStyle = 'rgba(244, 252, 253, 0.32)';
-      ctx.lineWidth = 1;
-      for (let streak = 0; streak < 30; streak += 1) {
-        const x = ((streak * 137 + drift) % (this.width + 160)) - 80;
-        const y = (streak * 53 + drift * 0.35) % (this.height + 60) - 30;
-        const length = 18 + (streak % 5) * 9;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x - length * 0.7, y + length);
-        ctx.stroke();
+      const layers = [
+        { count: 60, speed: 0.34, size: 0.55, alpha: 0.54, phase: 0 },
+        { count: 44, speed: 0.62, size: 1, alpha: 0.76, phase: 1.7 },
+        { count: 24, speed: 0.9, size: 1.45, alpha: 0.54, phase: 3.1 },
+      ];
+      for (const layer of layers) {
+        ctx.fillStyle = `rgba(247, 253, 254, ${layer.alpha})`;
+        for (let flake = 0; flake < layer.count; flake += 1) {
+          const seed = flake * 137 + layer.phase * 211;
+          const x = ((seed * 3.7 + time * (18 + layer.speed * 18)) % (this.width + 80)) - 40;
+          const sway = Math.sin(time * layer.speed + seed) * cell * 0.45;
+          const y = ((seed * 7.3 + time * (24 + layer.speed * 34)) % (this.height + 60)) - 30;
+          const radius = Math.max(0.7, cell * 0.055 * layer.size);
+          ctx.beginPath();
+          ctx.arc(x + sway, y, radius, 0, TAU);
+          ctx.fill();
+        }
       }
+
+      // A thin horizontal gust band; no diagonal rain-like streaks.
+      const gust = ctx.createLinearGradient(0, this.height * 0.42, 0, this.height * 0.72);
+      gust.addColorStop(0, 'rgba(246, 252, 253, 0)');
+      gust.addColorStop(0.5, 'rgba(246, 252, 253, 0.12)');
+      gust.addColorStop(1, 'rgba(246, 252, 253, 0)');
+      ctx.fillStyle = gust;
+      ctx.fillRect(0, this.height * 0.36, this.width, this.height * 0.42);
 
       const vignette = ctx.createRadialGradient(
         this.width / 2,
@@ -2678,21 +2805,21 @@ export class StageRenderer {
         Math.max(this.width, this.height) * 0.72,
       );
       vignette.addColorStop(0, 'rgba(224, 240, 244, 0)');
-      vignette.addColorStop(1, 'rgba(196, 218, 225, 0.3)');
+      vignette.addColorStop(1, 'rgba(196, 218, 225, 0.4)');
       ctx.fillStyle = vignette;
       ctx.fillRect(0, 0, this.width, this.height);
     } else {
-      // The warning is a thin ground drift, not a full whiteout.
-      const drift = this.animate ? this.time * 90 : 0;
-      ctx.strokeStyle = 'rgba(236, 248, 250, 0.16)';
-      ctx.lineWidth = 1;
-      for (let streak = 0; streak < 14; streak += 1) {
-        const x = ((streak * 191 + drift) % (this.width + 120)) - 60;
-        const y = (streak * 71 + drift * 0.4) % (this.height + 40);
+      // The warning is a sparse ground drift: enough to read the sky, not a
+      // whiteout. The flakes share the active storm's seed pattern.
+      ctx.fillStyle = 'rgba(240, 250, 252, 0.22)';
+      for (let flake = 0; flake < 30; flake += 1) {
+        const seed = flake * 191;
+        const x = ((seed * 2.3 + time * 16) % (this.width + 70)) - 35;
+        const y = ((seed * 5.1 + time * 20) % (this.height + 50)) - 25;
+        const radius = Math.max(0.6, cell * 0.045 * (0.55 + (flake % 3) * 0.18));
         ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x - 16, y + 22);
-        ctx.stroke();
+        ctx.arc(x + Math.sin(time * 0.35 + seed) * cell * 0.3, y, radius, 0, TAU);
+        ctx.fill();
       }
     }
     ctx.restore();

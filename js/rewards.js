@@ -59,6 +59,30 @@ export const ACHIEVEMENTS = Object.freeze([
     copy: 'Terminer la campagne en Difficile.',
     xp: 0,
   }),
+  Object.freeze({
+    id: 'endless-60',
+    label: 'La bête tient',
+    copy: 'Survivre une minute dans la Chasse sans fin.',
+    xp: 0,
+  }),
+  Object.freeze({
+    id: 'endless-180',
+    label: 'Trois minutes dans la nuit',
+    copy: 'Survivre trois minutes dans la Chasse sans fin.',
+    xp: 0,
+  }),
+  Object.freeze({
+    id: 'daily-first',
+    label: 'Le jour et la nuit',
+    copy: 'Terminer un Défi du jour.',
+    xp: 0,
+  }),
+  Object.freeze({
+    id: 'daily-five',
+    label: 'Cinq nuits, cinq défis',
+    copy: 'Terminer cinq Défis du jour différents.',
+    xp: 0,
+  }),
 ]);
 
 const KNOWN_ACHIEVEMENTS = new Set(ACHIEVEMENTS.map((entry) => entry.id));
@@ -155,4 +179,25 @@ export function applyChapterWin(rewards, event = {}) {
     campaigns: state.campaigns,
     totalXp: state.xp,
   };
+}
+
+/**
+ * Additional modes share the campaign XP pool, but only through an explicit
+ * award (a new Endless best, or the first completion of a daily challenge).
+ */
+export function applyModeRewards(rewards, { xp = 0, achievementIds = [] } = {}) {
+  const state = normalizeRewards(rewards);
+  const newAchievements = [];
+  const safeXp = Number.isFinite(xp) ? Math.max(0, Math.min(500, Math.floor(xp))) : 0;
+
+  for (const id of Array.isArray(achievementIds) ? achievementIds : []) {
+    if (state.achievements[id]) continue;
+    const definition = achievementById(id);
+    if (!definition) continue;
+    state.achievements[id] = new Date().toISOString();
+    newAchievements.push(definition);
+  }
+
+  state.xp += safeXp;
+  return { rewards: state, xpGained: safeXp, newAchievements, totalXp: state.xp };
 }

@@ -31,12 +31,12 @@ export const CURRENT_DUTY = 0.42;
 export const CURRENT_WARNING = 0.7;
 
 /** Chapter IV: thin ice cracks under a Creature that lingers. */
-export const THIN_ICE_CRACK_TIME = 0.9;
-export const THIN_ICE_BROKEN_TIME = 4;
+export const THIN_ICE_CRACK_TIME = 1.1;
+export const THIN_ICE_BROKEN_TIME = 3.2;
 export const THIN_ICE_SPEED_SCALE = 0.35;
 
 /** Storm visibility is applied to every hunter's effective sight. */
-export const STORM_VISIBILITY = 0.55;
+export const STORM_VISIBILITY = 0.58;
 
 export const OBJECTIVE_LIMITS = Object.freeze({
   relicMax: 6,

@@ -17,9 +17,11 @@ export class MenuView {
 
     this.screens = {
       menu: byId('screen-menu'),
+      modes: byId('screen-modes'),
       stage: byId('screen-stage'),
     };
     this.playButton = byId('btn-play');
+    this.modesButton = byId('btn-modes');
     this.difficultyChip = byId('stage-difficulty');
     this.stageProgress = byId('stage-progress');
     this.stageRelics = byId('stage-relics');
@@ -37,6 +39,8 @@ export class MenuView {
     this.soundLabels = [...document.querySelectorAll('[data-sound-label]')];
     this.stageResult = byId('stage-result');
     this.playAgainButton = byId('btn-play-again');
+    this.shareButton = byId('btn-share-result');
+    this.shareStatus = byId('result-share-status');
     this.resultLabel = byId('result-label');
     this.resultEpilogue = byId('result-epilogue');
     this.resultStats = byId('result-stats');
@@ -48,6 +52,19 @@ export class MenuView {
     this.resultCampaignTime = byId('result-campaign-time');
     this.resultCampaignDifficulty = byId('result-campaign-difficulty');
     this.resultCampaignXp = byId('result-campaign-xp');
+    this.resultModeStats = byId('result-mode-stats');
+    this.resultModeScore = byId('result-mode-score');
+    this.resultModeBest = byId('result-mode-best');
+    this.resultModeXp = byId('result-mode-xp');
+    this.modeCampaignProgress = byId('mode-campaign-progress');
+    this.modeEndlessBest = byId('mode-endless-best');
+    this.modeEndlessTime = byId('mode-endless-time');
+    this.modeDailyTitle = byId('mode-daily-title');
+    this.modeDailyMeta = byId('mode-daily-meta');
+    this.modeDailyStatus = byId('mode-daily-status');
+    this.modeDailyScore = byId('mode-daily-score');
+    this.modeDailyReward = byId('mode-daily-reward');
+    this.modeLocalNote = byId('mode-local-note');
     this.pauseOverlay = byId('stage-pause');
     this.pauseCopy = byId('pause-copy');
     this.resumeButton = byId('btn-resume');
@@ -104,6 +121,17 @@ export class MenuView {
     this.hud = document.querySelector('#screen-stage .hud');
     this.consentBanner = byId('consent-banner');
     this.privacyButton = byId('btn-privacy');
+    this.cosmeticsButton = byId('btn-cosmetics');
+    this.cosmeticsDialog = byId('cosmetics-dialog');
+    this.cosmeticsList = byId('cosmetics-list');
+    this.cosmeticsStatus = byId('cosmetics-status');
+    this.cosmeticsXp = byId('cosmetics-xp');
+    this.sponsorSlot = byId('sponsor-slot');
+    this.sponsorLabel = byId('sponsor-label');
+    this.sponsorText = byId('sponsor-text');
+    this.sponsorLink = byId('sponsor-link');
+    this.adOverlay = byId('ad-overlay');
+    this.appShell = document.querySelector('.app');
     this.powerKey = '';
     this.victorKey = '';
     this.runTimeKey = '';
@@ -116,6 +144,12 @@ export class MenuView {
 
     this.playButton.addEventListener('click', () => handlers.onPlay?.());
     this.playAgainButton.addEventListener('click', () => handlers.onPlayAgain?.());
+    this.shareButton.addEventListener('click', () => handlers.onShareResult?.());
+    this.modesButton.addEventListener('click', () => handlers.onModes?.());
+    byId('btn-mode-campaign').addEventListener('click', () => handlers.onModeCampaign?.());
+    byId('btn-mode-endless').addEventListener('click', () => handlers.onModeEndless?.());
+    byId('btn-mode-daily').addEventListener('click', () => handlers.onModeDaily?.());
+    byId('btn-modes-back').addEventListener('click', () => handlers.onModesBack?.());
     byId('btn-result-menu').addEventListener('click', () => handlers.onBack?.());
     this.resumeButton.addEventListener('click', () => handlers.onResume?.());
     byId('btn-pause-restart').addEventListener('click', () => handlers.onRestart?.());
@@ -123,6 +157,17 @@ export class MenuView {
     byId('btn-back').addEventListener('click', () => handlers.onBack?.());
     this.leaderboardButton.addEventListener('click', () => handlers.onLeaderboard?.());
     this.privacyButton.addEventListener('click', () => handlers.onPrivacy?.());
+    this.cosmeticsButton.addEventListener('click', () => handlers.onCosmetics?.());
+    byId('btn-close-cosmetics').addEventListener('click', () => this.cosmeticsDialog.close());
+    byId('btn-close-cosmetics-2').addEventListener('click', () => this.cosmeticsDialog.close());
+    this.cosmeticsDialog.addEventListener('click', (event) => {
+      if (event.target === this.cosmeticsDialog) this.cosmeticsDialog.close();
+    });
+    this.cosmeticsList.addEventListener('click', (event) => {
+      const button = event.target.closest?.('[data-cosmetic-action]');
+      if (!button) return;
+      handlers.onCosmeticAction?.(button.dataset.cosmeticId, button.dataset.cosmeticAction);
+    });
     byId('btn-consent-accept').addEventListener('click', () =>
       handlers.onConsent?.('granted'),
     );
@@ -226,6 +271,102 @@ export class MenuView {
   showSettings() {
     this.settingsStatus.textContent = '';
     if (!this.settingsDialog.open) this.settingsDialog.showModal();
+  }
+
+  showCosmetics(viewModel = {}) {
+    this.renderCosmetics(viewModel);
+    if (!this.cosmeticsDialog.open) this.cosmeticsDialog.showModal();
+  }
+
+  renderCosmetics({ items = [], xp = 0, rewardedSupported = false, status = '' } = {}) {
+    this.cosmeticsXp.textContent = `${Number(xp) || 0} XP`;
+    this.cosmeticsList.replaceChildren();
+
+    const slotLabels = {
+      creature: 'Apparence',
+      dash: 'Ruée',
+      title: 'Titre',
+    };
+
+    for (const item of items) {
+      const card = document.createElement('article');
+      card.className = 'cosmetics__item';
+      card.classList.toggle('is-equipped', Boolean(item.equipped));
+      card.dataset.cosmeticId = item.id;
+
+      const head = document.createElement('div');
+      head.className = 'cosmetics__head';
+      const name = document.createElement('span');
+      name.className = 'cosmetics__name';
+      name.textContent = item.label;
+      const slot = document.createElement('span');
+      slot.className = 'cosmetics__slot';
+      slot.textContent = slotLabels[item.slot] ?? item.slot;
+      head.append(name, slot);
+
+      const copy = document.createElement('p');
+      copy.className = 'cosmetics__copy';
+      copy.textContent = item.copy;
+
+      const meta = document.createElement('p');
+      meta.className = 'cosmetics__meta';
+      meta.textContent = item.requirementLabel;
+
+      const actions = document.createElement('div');
+      actions.className = 'cosmetics__actions';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn--ghost btn--small';
+      button.dataset.cosmeticId = item.id;
+
+      if (item.equipped) {
+        button.textContent = 'Équipé';
+        button.disabled = true;
+      } else if (item.unlocked) {
+        button.textContent = 'Équiper';
+        button.dataset.cosmeticAction = 'equip';
+      } else if (item.rewarded) {
+        button.textContent = rewardedSupported ? 'Débloquer · pub' : 'Publicité indisponible';
+        button.disabled = !rewardedSupported;
+        if (rewardedSupported) button.dataset.cosmeticAction = 'rewarded';
+      } else {
+        button.textContent = 'Verrouillé';
+        button.disabled = true;
+      }
+
+      actions.append(button);
+      card.append(head, copy, meta, actions);
+      this.cosmeticsList.append(card);
+    }
+
+    this.setCosmeticsStatus(status);
+  }
+
+  setCosmeticsStatus(message = '') {
+    this.cosmeticsStatus.textContent = message;
+  }
+
+  setSponsor(sponsor = null) {
+    if (!sponsor) {
+      this.sponsorSlot.hidden = true;
+      return;
+    }
+    this.sponsorLabel.textContent = sponsor.label;
+    this.sponsorText.textContent = sponsor.text;
+    this.sponsorLink.href = sponsor.url;
+    this.sponsorLink.textContent = sponsor.cta;
+    this.sponsorSlot.hidden = false;
+  }
+
+  showAdOverlay() {
+    this.adOverlay.hidden = false;
+    this.appShell?.setAttribute('inert', '');
+    this.adOverlay.focus?.({ preventScroll: true });
+  }
+
+  hideAdOverlay() {
+    this.adOverlay.hidden = true;
+    this.appShell?.removeAttribute('inert');
   }
 
   setSettingsStatus(message) {
@@ -405,6 +546,69 @@ export class MenuView {
       '<span class="stage-bar__keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>ou les flèches pour déplacer la Créature</span><span class="stage-bar__keys"><kbd>Espace</kbd></span><span>ruée</span>';
     this.powerElement.hidden = false;
     this.victorElement.hidden = false;
+  }
+
+  /** A mode run has its own HUD: no chapter chip, a live score instead. */
+  setModeStage({ mode = 'endless', label = '', title = '', objective = '' } = {}) {
+    this.hudLabel.textContent = label;
+    this.hudTitle.textContent = title;
+    this.hudObjective.textContent = objective;
+    this.stageProgress.hidden = false;
+    this.stageProgress.textContent = mode === 'daily' ? 'Défi local' : 'Score 0';
+    this.stageRelics.hidden = true;
+    this.pauseCopy.textContent =
+      mode === 'daily'
+        ? 'Le défi est en pause. Le temps du jour, lui, ne s’arrête pas.'
+        : 'La chasse est en pause. Victor attend, mais il n’oublie pas.';
+    this.stageMoveHint.innerHTML =
+      '<span class="stage-bar__keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>ou les flèches pour déplacer la Créature</span><span class="stage-bar__keys"><kbd>Espace</kbd></span><span>ruée</span>';
+    this.powerElement.hidden = false;
+    this.victorElement.hidden = false;
+    this.resultModeStats.hidden = true;
+  }
+
+  /** Live score/best in the campaign-progress slot during a mode run. */
+  setModeHud({ mode = 'endless', score = 0, bestScore = 0, detail = '' } = {}) {
+    if (mode === 'daily') {
+      this.stageProgress.textContent = detail || 'Défi local';
+    } else {
+      this.stageProgress.textContent = `Score ${score} · Record ${bestScore}`;
+    }
+    this.stageProgress.hidden = false;
+  }
+
+  /** Cards on the mode-selection screen. All records are local. */
+  renderModes({ endless = null, daily = null, campaign = null, nextResetLabel = '' } = {}) {
+    if (campaign) {
+      this.modeCampaignProgress.textContent = campaign.completedChapters
+        ? `${campaign.completedChapters} / ${campaign.totalChapters} chapitres terminés`
+        : `${campaign.totalChapters} chapitres · progression locale`;
+    }
+    if (endless) {
+      this.modeEndlessBest.textContent = endless.bestScore > 0
+        ? `Record ${endless.bestScore.toLocaleString('fr-FR')}`
+        : 'Aucun record';
+      this.modeEndlessTime.textContent = endless.bestTimeMs > 0
+        ? `Meilleure survie ${formatRunTime(endless.bestTimeMs)}`
+        : 'Survivez, puis recommencez';
+    }
+    if (daily) {
+      this.modeDailyTitle.textContent = daily.title;
+      this.modeDailyMeta.textContent = `${daily.arenaLabel} · ${daily.difficultyLabel} · ${daily.typeLabel}`;
+      this.modeDailyStatus.textContent = daily.completed
+        ? 'Terminé aujourd’hui'
+        : 'Disponible aujourd’hui';
+      this.modeDailyStatus.dataset.state = daily.completed ? 'done' : 'ready';
+      this.modeDailyScore.textContent = daily.completed
+        ? `Votre score ${daily.score.toLocaleString('fr-FR')}`
+        : daily.goal;
+      this.modeDailyReward.textContent = daily.completed
+        ? `Récompense déjà obtenue · ${daily.rewardXp} XP`
+        : `Première réussite · ${daily.rewardXp} XP`;
+    }
+    this.modeLocalNote.textContent = nextResetLabel
+      ? `Records locaux à cet appareil · nouveau défi dans ${nextResetLabel}.`
+      : 'Records locaux à cet appareil. Aucun classement en ligne.';
   }
 
   /** Relic counter beside the stage chip; hidden on village hunts. */
@@ -602,6 +806,7 @@ export class MenuView {
     campaignStats = null,
     rewards = null,
     nextTargetName = '',
+    modeResult = null,
   } = {}) {
     const lost = outcome === 'lost';
     const title = this.stageResult.querySelector('#stage-result-title');
@@ -661,6 +866,16 @@ export class MenuView {
       this.resultAchievements.append(item);
     }
 
+    const showMode = Boolean(modeResult);
+    this.resultModeStats.hidden = !showMode;
+    if (showMode) {
+      this.resultLabel.textContent = modeResult.label;
+      this.resultModeScore.textContent = String(modeResult.score ?? 0);
+      this.resultModeBest.textContent = String(modeResult.bestScore ?? 0);
+      this.resultModeXp.textContent = modeResult.xpGained > 0 ? `+${modeResult.xpGained}` : '—';
+      this.resultReward.hidden = false;
+      this.resultReward.textContent = modeResult.rewardText ?? '';
+    }
     const showCampaign = Boolean(campaignFinal && campaignStats);
     this.resultCampaignStats.hidden = !showCampaign;
     if (showCampaign) {
@@ -685,9 +900,11 @@ export class MenuView {
       ? `Chapitre ${nextChapter.number} · ${nextChapter.label}`
       : '';
     const stageLabel = stage?.total > 1 ? `Étape ${stage.index}/${stage.total}` : '';
-    this.playAgainButton.textContent = campaignFinal
-      ? 'Rejouer la campagne'
-      : intermediate
+    this.playAgainButton.textContent = showMode
+      ? modeResult.replayLabel ?? 'Rejouer'
+      : campaignFinal
+        ? 'Rejouer la campagne'
+        : intermediate
         ? nextChapter && nextChapter.id !== chapter?.id
           ? nextChapterLabel
           : nextTargetName
@@ -699,8 +916,42 @@ export class MenuView {
     this.playAgainButton.dataset.campaignTime = Number.isFinite(campaignTimeMs)
       ? String(campaignTimeMs)
       : '';
+    this.setResultShareStatus('');
     this.stageResult.hidden = false;
     window.requestAnimationFrame(() => this.playAgainButton.focus({ preventScroll: true }));
+  }
+
+  setResultShareStatus(message = '') {
+    this.shareStatus.textContent = message;
+  }
+
+  /** Native share first, clipboard second. Never includes a player name. */
+  async shareResult(text, url) {
+    const payload = {
+      title: 'Frankenstein — La Créature traquée',
+      text,
+      url,
+    };
+
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share(payload);
+        return { shared: true, method: 'native' };
+      }
+    } catch (error) {
+      if (error?.name === 'AbortError') return { shared: false, method: 'cancelled' };
+    }
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(`${text}\n${url}`);
+        return { shared: true, method: 'clipboard' };
+      }
+    } catch {
+      // Fall through to the visible status message.
+    }
+
+    return { shared: false, method: 'unsupported' };
   }
 
   showLeaderboard(runs = []) {
@@ -857,7 +1108,12 @@ export class MenuView {
     if (name === 'stage') this.hideConsentBanner();
     document.body.dataset.screen = name;
 
-    const target = name === 'stage' ? this.screens.stage : this.playButton;
+    const target =
+      name === 'stage'
+        ? this.screens.stage
+        : name === 'modes'
+          ? this.modesButton
+          : this.playButton;
     window.requestAnimationFrame(() => target.focus({ preventScroll: true }));
   }
 
@@ -867,7 +1123,8 @@ export class MenuView {
       this.nameDialog.open ||
       this.storyDialog.open ||
       this.howtoDialog.open ||
-      this.settingsDialog.open
+      this.settingsDialog.open ||
+      this.cosmeticsDialog.open
     );
   }
 }
