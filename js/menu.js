@@ -2,6 +2,55 @@ import { DIFFICULTIES, DIFFICULTY_ORDER, RUN_BOARD_ID, RUN_BOARD_LABEL } from '.
 import { formatRunTime } from './timer.js';
 
 /**
+ * Stand-in for an element the page no longer ships. It answers every DOM call
+ * a view makes with an empty result, so one stale id cannot break boot.
+ */
+function inertElement(id = '') {
+  const state = {
+    id,
+    textContent: '',
+    innerHTML: '',
+    value: '',
+    hidden: true,
+    open: false,
+    disabled: false,
+    offsetWidth: 0,
+    offsetHeight: 0,
+    style: {},
+    dataset: {},
+  };
+  const inertClassList = {
+    add() {},
+    remove() {},
+    toggle() {},
+    contains() {
+      return false;
+    },
+  };
+  const noop = () => {};
+  const inertChild = () => inertElement(`${id}:child`);
+
+  return new Proxy(state, {
+    get(target, property) {
+      if (property in target) return target[property];
+      if (property === 'classList') return inertClassList;
+      if (property === 'querySelector') return inertChild;
+      if (property === 'querySelectorAll') return () => [];
+      if (property === 'closest') return () => null;
+      if (property === 'getBoundingClientRect') {
+        return () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 });
+      }
+      if (typeof property === 'string') return noop;
+      return undefined;
+    },
+    set(target, property, value) {
+      target[property] = value;
+      return true;
+    },
+  });
+}
+
+/**
  * DOM controller for the menu and stage shell.
  * It knows nothing about game rules — callbacks are supplied by the Game.
  */
@@ -9,10 +58,14 @@ export class MenuView {
   constructor(handlers = {}) {
     this.handlers = handlers;
 
+    // A missing element must never stop the game from booting: a stale cached
+    // menu.js paired with a newer page used to throw here and leave a blank
+    // screen. The placeholder absorbs the calls so the rest of the shell works.
     const byId = (id) => {
       const element = document.getElementById(id);
-      if (!element) throw new Error(`MenuView: missing #${id}.`);
-      return element;
+      if (element) return element;
+      console.warn(`[FRANKENSTEIN] Missing #${id} — using an inert placeholder.`);
+      return inertElement(id);
     };
 
     this.screens = {

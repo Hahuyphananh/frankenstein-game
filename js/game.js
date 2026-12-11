@@ -98,7 +98,7 @@ import { Tutorial } from './tutorial.js';
 import { VictorHunter } from './victor.js';
 
 /** Start-of-run countdown shown over the board before the clock starts. */
-const COUNTDOWN_SECONDS = 5;
+const COUNTDOWN_SECONDS = 3;
 
 /** Result copy for a cemetery stage, which has no protected person. */
 const CRYPT_WIN = Object.freeze({
@@ -559,7 +559,7 @@ export class Game {
     this.renderer.update(dt);
     if (this.screen !== 'stage') return;
 
-    // Five-second start countdown: the board is visible, the actors stay put
+    // Three-second start countdown: the board is visible, the actors stay put
     // and the run clock has not started yet.
     if (this.stageStatus === 'countdown') {
       this.countdownRemaining = Math.max(0, this.countdownRemaining - dt);
